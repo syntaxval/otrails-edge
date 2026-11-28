@@ -3,6 +3,7 @@ export interface ActivitySummary {
   user: string;
   name: string;
   activityType: string;
+  country: string | null;
   startTime: string;
   distanceM: number;
   durationS: number;
@@ -21,8 +22,29 @@ export interface DatasetSummary {
   bbox: [number, number, number, number] | null;
   users: string[];
   activityTypes: string[];
+  countries: string[];
   activities: ActivitySummary[];
 }
+
+export type BasemapStyleId = "liberty" | "bright" | "positron";
+
+export const BASEMAP_STYLES: { id: BasemapStyleId; label: string; url: string }[] = [
+  {
+    id: "liberty",
+    label: "Liberty",
+    url: "https://tiles.openfreemap.org/styles/liberty",
+  },
+  {
+    id: "bright",
+    label: "Bright",
+    url: "https://tiles.openfreemap.org/styles/bright",
+  },
+  {
+    id: "positron",
+    label: "Positron",
+    url: "https://tiles.openfreemap.org/styles/positron",
+  },
+];
 
 export const SPORT_COLORS: Record<string, string> = {
   walking: "#10b981",
@@ -47,9 +69,31 @@ export function formatSportLabel(activityType: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+const regionNames =
+  typeof Intl !== "undefined" && "DisplayNames" in Intl
+    ? new Intl.DisplayNames(["en"], { type: "region" })
+    : null;
+
+export function formatCountryName(iso2: string): string {
+  try {
+    return regionNames?.of(iso2.toUpperCase()) ?? iso2.toUpperCase();
+  } catch {
+    return iso2.toUpperCase();
+  }
+}
+
+export function countryFlag(iso2: string): string {
+  const upper = iso2.toUpperCase();
+  if (!/^[A-Z]{2}$/.test(upper)) return "🌍";
+  return String.fromCodePoint(
+    0x1f1e6 + upper.charCodeAt(0) - 65,
+    0x1f1e6 + upper.charCodeAt(1) - 65
+  );
+}
+
 export function formatDistance(meters: number): string {
   if (meters >= 1000) {
-    return `${(meters / 1000).toFixed(2)} km`;
+    return `${(meters / 1000).toFixed(1)} km`;
   }
   return `${Math.round(meters)} m`;
 }
@@ -70,4 +114,19 @@ export function formatDate(iso: string): string {
     month: "short",
     day: "numeric",
   });
+}
+
+export function mergeBboxes(
+  bboxes: [number, number, number, number][]
+): [number, number, number, number] | null {
+  if (bboxes.length === 0) return null;
+  let [minLon, minLat, maxLon, maxLat] = bboxes[0];
+  for (let i = 1; i < bboxes.length; i++) {
+    const b = bboxes[i];
+    if (b[0] < minLon) minLon = b[0];
+    if (b[1] < minLat) minLat = b[1];
+    if (b[2] > maxLon) maxLon = b[2];
+    if (b[3] > maxLat) maxLat = b[3];
+  }
+  return [minLon, minLat, maxLon, maxLat];
 }

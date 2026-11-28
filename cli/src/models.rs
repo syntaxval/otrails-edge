@@ -14,6 +14,7 @@ pub struct ActivitySummary {
     pub user: String,
     pub name: String,
     pub activity_type: String,
+    pub country: Option<String>,
     pub start_time: String,
     pub distance_m: f64,
     pub duration_s: f64,
@@ -34,6 +35,7 @@ pub struct DatasetSummary {
     pub bbox: Option<[f64; 4]>,
     pub users: Vec<String>,
     pub activity_types: Vec<String>,
+    pub countries: Vec<String>,
     pub activities: Vec<ActivitySummary>,
 }
 
@@ -59,6 +61,7 @@ pub struct ActivityProperties {
     pub user: String,
     pub name: String,
     pub activity_type: String,
+    pub country: Option<String>,
     pub start_time: String,
     pub distance_m: f64,
     pub duration_s: f64,

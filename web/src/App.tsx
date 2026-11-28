@@ -1,10 +1,36 @@
-import { useEffect, useState } from "react";
-import { TrailMap } from "./components/TrailMap";
-import { type DatasetSummary, formatDistance } from "./types";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { MapControls } from "./components/MapControls";
+import { Sidebar } from "./components/Sidebar";
+import { type FlyTarget, TrailMap } from "./components/TrailMap";
+import {
+  type ActivitySummary,
+  type BasemapStyleId,
+  type DatasetSummary,
+  mergeBboxes,
+} from "./types";
 
 export function App() {
   const [summary, setSummary] = useState<DatasetSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [styleId, setStyleId] = useState<BasemapStyleId>("liberty");
+  const [terrain3d, setTerrain3d] = useState(false);
+
+  const [selectedSports, setSelectedSports] = useState<string[]>([]);
+  const [selectedCountries, setSelectedCountries] = useState<string[]>([]);
+  const [selectedUsers, setSelectedUsers] = useState<string[]>([]);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [selectedActivityId, setSelectedActivityId] = useState<string | null>(
+    null
+  );
+  const [flyTarget, setFlyTarget] = useState<FlyTarget | null>(null);
+  const nonceRef = useRef(0);
+
+  function flyTo(bbox: [number, number, number, number] | null) {
+    if (!bbox) return;
+    nonceRef.current += 1;
+    setFlyTarget({ bbox, nonce: nonceRef.current });
+  }
 
   useEffect(() => {
     fetch("/data/summary.json")
@@ -12,7 +38,12 @@ export function App() {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json() as Promise<DatasetSummary>;
       })
-      .then(setSummary)
+      .then((data) => {
+        setSummary(data);
+        if (data.bbox) {
+          flyTo(data.bbox);
+        }
+      })
       .catch((err: unknown) => {
         setError(
           err instanceof Error ? err.message : "Failed to load summary.json"
@@ -20,34 +51,108 @@ export function App() {
       });
   }, []);
 
+  const filteredActivities = useMemo(() => {
+    if (!summary) return [];
+    const q = searchQuery.trim().toLowerCase();
+    return summary.activities.filter((a) => {
+      if (selectedSports.length > 0 && !selectedSports.includes(a.activityType)) {
+        return false;
+      }
+      if (
+        selectedCountries.length > 0 &&
+        (!a.country || !selectedCountries.includes(a.country))
+      ) {
+        return false;
+      }
+      if (selectedUsers.length > 0 && !selectedUsers.includes(a.user)) {
+        return false;
+      }
+      if (q && !a.name.toLowerCase().includes(q)) {
+        return false;
+      }
+      return true;
+    });
+  }, [summary, selectedSports, selectedCountries, selectedUsers, searchQuery]);
+
+  function toggleItem(list: string[], value: string): string[] {
+    return list.includes(value)
+      ? list.filter((v) => v !== value)
+      : [...list, value];
+  }
+
+  function handleToggleCountry(code: string) {
+    const next = toggleItem(selectedCountries, code);
+    setSelectedCountries(next);
+    if (summary) {
+      const matching =
+        next.length === 0
+          ? summary.activities
+          : summary.activities.filter(
+              (a) => a.country && next.includes(a.country)
+            );
+      flyTo(mergeBboxes(matching.map((a) => a.bbox)));
+    }
+  }
+
+  function handleSelectActivity(act: ActivitySummary) {
+    setSelectedActivityId(act.id);
+    flyTo(act.bbox);
+  }
+
+  function handleResetView() {
+    setSelectedActivityId(null);
+    const visibleBbox = mergeBboxes(filteredActivities.map((a) => a.bbox));
+    flyTo(visibleBbox ?? summary?.bbox ?? null);
+  }
+
+  function handleClearFilters() {
+    setSelectedSports([]);
+    setSelectedCountries([]);
+    setSelectedUsers([]);
+    setSearchQuery("");
+    setSelectedActivityId(null);
+    flyTo(summary?.bbox ?? null);
+  }
+
   return (
     <div className="relative h-full w-full">
-      <TrailMap bbox={summary?.bbox ?? null} />
+      <TrailMap
+        styleId={styleId}
+        terrain3d={terrain3d}
+        selectedSports={selectedSports}
+        selectedCountries={selectedCountries}
+        selectedUsers={selectedUsers}
+        selectedActivityId={selectedActivityId}
+        flyTarget={flyTarget}
+        onSelectActivity={setSelectedActivityId}
+      />
 
-      <header className="pointer-events-auto fixed top-4 left-4 z-10 flex items-center gap-3 rounded-2xl border border-slate-700/60 bg-slate-900/90 px-4 py-2.5 shadow-xl backdrop-blur-md">
-        <img
-          src="/otrails.svg"
-          alt="otrails-edge"
-          className="h-8 w-8 rounded-lg"
-        />
-        <div>
-          <h1 className="text-sm font-semibold tracking-tight text-slate-100">
-            otrails-edge
-          </h1>
-          {summary ? (
-            <p className="text-xs text-slate-400">
-              {summary.totalActivities} trails ·{" "}
-              {formatDistance(summary.totalDistanceM)}
-            </p>
-          ) : error ? (
-            <p className="text-xs text-amber-400">
-              No dataset found ({error})
-            </p>
-          ) : (
-            <p className="text-xs text-slate-400">Loading trails…</p>
-          )}
-        </div>
-      </header>
+      <Sidebar
+        open={sidebarOpen}
+        onToggleOpen={() => setSidebarOpen((v) => !v)}
+        summary={summary}
+        error={error}
+        filteredActivities={filteredActivities}
+        selectedSports={selectedSports}
+        onToggleSport={(s) => setSelectedSports((prev) => toggleItem(prev, s))}
+        selectedCountries={selectedCountries}
+        onToggleCountry={handleToggleCountry}
+        selectedUsers={selectedUsers}
+        onToggleUser={(u) => setSelectedUsers((prev) => toggleItem(prev, u))}
+        searchQuery={searchQuery}
+        onChangeSearch={setSearchQuery}
+        selectedActivityId={selectedActivityId}
+        onSelectActivity={handleSelectActivity}
+        onClearFilters={handleClearFilters}
+      />
+
+      <MapControls
+        styleId={styleId}
+        onChangeStyle={setStyleId}
+        terrain3d={terrain3d}
+        onToggleTerrain={() => setTerrain3d((v) => !v)}
+        onResetView={handleResetView}
+      />
     </div>
   );
 }

@@ -9,6 +9,7 @@ description = "Fast Garmin FIT/ZIP trail parser and vector tile baker for otrail
 anyhow = "1"
 chrono = { version = "0.4", features = ["serde"] }
 clap = { version = "4", features = ["derive"] }
+country-boundaries = "1"
 fitparser = "0.7"
 rayon = "1"
 serde = { version = "1", features = ["derive"] }

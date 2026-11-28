@@ -5,6 +5,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use chrono::{DateTime, Utc};
+use country_boundaries::{CountryBoundaries, LatLon, BOUNDARIES_ODBL_360X180};
 use rayon::prelude::*;
 use serde::Deserialize;
 use zip::ZipArchive;
@@ -157,6 +158,9 @@ pub fn ingest_garmin_zip(opts: &IngestOptions<'_>) -> Result<IngestReport> {
 
     let gps_tracks_found = parsed_tracks.len();
 
+    let boundaries = CountryBoundaries::from_reader(BOUNDARIES_ODBL_360X180)
+        .context("failed to load embedded country boundaries")?;
+
     let mut features: Vec<GeoJsonFeature> = Vec::new();
     let mut activity_summaries: Vec<ActivitySummary> = Vec::new();
     let mut tracks_skipped_short = 0usize;
@@ -164,6 +168,7 @@ pub fn ingest_garmin_zip(opts: &IngestOptions<'_>) -> Result<IngestReport> {
     let mut total_duration_s = 0.0_f64;
     let mut global_bbox: Option<[f64; 4]> = None;
     let mut activity_types_set: BTreeSet<String> = BTreeSet::new();
+    let mut countries_set: BTreeSet<String> = BTreeSet::new();
 
     for (idx, (fname, track)) in parsed_tracks.into_iter().enumerate() {
         let trimmed = trim_track(&track.points, opts.trim_meters);
@@ -175,6 +180,18 @@ pub fn ingest_garmin_zip(opts: &IngestOptions<'_>) -> Result<IngestReport> {
         let Some(bbox) = compute_bbox(&trimmed) else {
             continue;
         };
+
+        let mid = &trimmed[trimmed.len() / 2];
+        let country = LatLon::new(mid.lat, mid.lon).ok().and_then(|ll| {
+            boundaries
+                .ids(ll)
+                .into_iter()
+                .find(|id| id.len() == 2)
+                .map(|id| id.to_string())
+        });
+        if let Some(ref c) = country {
+            countries_set.insert(c.clone());
+        }
 
         let matched = match_summary(&track, &summaries);
         let id = matched
@@ -220,6 +237,7 @@ pub fn ingest_garmin_zip(opts: &IngestOptions<'_>) -> Result<IngestReport> {
                 user: opts.user.to_string(),
                 name: name.clone(),
                 activity_type: activity_type.clone(),
+                country: country.clone(),
                 start_time: start_time.clone(),
                 distance_m: (distance_m * 10.0).round() / 10.0,
                 duration_s: duration_s.round(),
@@ -237,6 +255,7 @@ pub fn ingest_garmin_zip(opts: &IngestOptions<'_>) -> Result<IngestReport> {
             user: opts.user.to_string(),
             name,
             activity_type,
+            country,
             start_time,
             distance_m: (distance_m * 10.0).round() / 10.0,
             duration_s: duration_s.round(),
@@ -269,6 +288,7 @@ pub fn ingest_garmin_zip(opts: &IngestOptions<'_>) -> Result<IngestReport> {
         bbox: global_bbox,
         users: vec![opts.user.to_string()],
         activity_types: activity_types_set.into_iter().collect(),
+        countries: countries_set.into_iter().collect(),
         activities: activity_summaries,
     };
 

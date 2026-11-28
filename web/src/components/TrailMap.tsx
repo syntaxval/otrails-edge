@@ -1,8 +1,12 @@
 import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
 import {
+  BASEMAP_STYLES,
+  type BasemapStyleId,
   DEFAULT_SPORT_COLOR,
   SPORT_COLORS,
+  countryFlag,
+  formatCountryName,
   formatDate,
   formatDistance,
   formatDuration,
@@ -10,11 +14,23 @@ import {
   getSportColor,
 } from "../types";
 
-interface TrailMapProps {
-  bbox: [number, number, number, number] | null;
+export interface FlyTarget {
+  bbox: [number, number, number, number];
+  nonce: number;
 }
 
-const OPENFREEMAP_LIBERTY = "https://tiles.openfreemap.org/styles/liberty";
+interface TrailMapProps {
+  styleId: BasemapStyleId;
+  terrain3d: boolean;
+  selectedSports: string[];
+  selectedCountries: string[];
+  selectedUsers: string[];
+  selectedActivityId: string | null;
+  flyTarget: FlyTarget | null;
+  onSelectActivity: (id: string | null) => void;
+}
+
+const TRACK_LAYER_IDS = ["tracks-casing", "tracks-line", "tracks-hit"];
 
 function escapeHtml(text: string): string {
   return text
@@ -33,28 +49,64 @@ function buildColorExpression(): maplibregl.ExpressionSpecification {
   return expr as maplibregl.ExpressionSpecification;
 }
 
-export function TrailMap({ bbox }: TrailMapProps) {
+function buildFilterExpression(
+  sports: string[],
+  countries: string[],
+  users: string[]
+): maplibregl.FilterSpecification | null {
+  const clauses: unknown[] = ["all"];
+  if (sports.length > 0) {
+    clauses.push(["in", ["get", "activityType"], ["literal", sports]]);
+  }
+  if (countries.length > 0) {
+    clauses.push(["in", ["get", "country"], ["literal", countries]]);
+  }
+  if (users.length > 0) {
+    clauses.push(["in", ["get", "user"], ["literal", users]]);
+  }
+  return clauses.length > 1
+    ? (clauses as maplibregl.FilterSpecification)
+    : null;
+}
+
+function getStyleUrl(styleId: BasemapStyleId): string {
+  return (
+    BASEMAP_STYLES.find((s) => s.id === styleId)?.url ?? BASEMAP_STYLES[0].url
+  );
+}
+
+export function TrailMap({
+  styleId,
+  terrain3d,
+  selectedSports,
+  selectedCountries,
+  selectedUsers,
+  selectedActivityId,
+  flyTarget,
+  onSelectActivity,
+}: TrailMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
-  const fittedRef = useRef(false);
+  const currentStyleRef = useRef<BasemapStyleId>(styleId);
+  const latestPropsRef = useRef({
+    terrain3d,
+    selectedSports,
+    selectedCountries,
+    selectedUsers,
+    selectedActivityId,
+    onSelectActivity,
+  });
+  latestPropsRef.current = {
+    terrain3d,
+    selectedSports,
+    selectedCountries,
+    selectedUsers,
+    selectedActivityId,
+    onSelectActivity,
+  };
 
-  useEffect(() => {
-    if (!containerRef.current || mapRef.current) return;
-
-    const map = new maplibregl.Map({
-      container: containerRef.current,
-      style: OPENFREEMAP_LIBERTY,
-      center: [13.4, 52.52],
-      zoom: 6,
-      attributionControl: { compact: true },
-    });
-
-    map.addControl(new maplibregl.NavigationControl(), "bottom-right");
-    map.addControl(new maplibregl.ScaleControl({ unit: "metric" }), "bottom-left");
-
-    map.on("style.load", () => {
-      if (map.getSource("otrails")) return;
-
+  function ensureOverlaysAndTerrain(map: maplibregl.Map) {
+    if (!map.getSource("otrails")) {
       map.addSource("otrails", {
         type: "vector",
         tiles: [`${window.location.origin}/data/tiles/{z}/{x}/{y}.pbf`],
@@ -67,10 +119,7 @@ export function TrailMap({ bbox }: TrailMapProps) {
         type: "line",
         source: "otrails",
         "source-layer": "tracks",
-        layout: {
-          "line-join": "round",
-          "line-cap": "round",
-        },
+        layout: { "line-join": "round", "line-cap": "round" },
         paint: {
           "line-color": "#0f172a",
           "line-opacity": 0.55,
@@ -93,10 +142,7 @@ export function TrailMap({ bbox }: TrailMapProps) {
         type: "line",
         source: "otrails",
         "source-layer": "tracks",
-        layout: {
-          "line-join": "round",
-          "line-cap": "round",
-        },
+        layout: { "line-join": "round", "line-cap": "round" },
         paint: {
           "line-color": buildColorExpression(),
           "line-opacity": 0.9,
@@ -114,7 +160,30 @@ export function TrailMap({ bbox }: TrailMapProps) {
         },
       });
 
-      // Invisible wider hit area for effortless clicking/hovering
+      map.addLayer({
+        id: "tracks-selected",
+        type: "line",
+        source: "otrails",
+        "source-layer": "tracks",
+        filter: ["==", ["get", "id"], ""],
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": "#ffffff",
+          "line-opacity": 0.95,
+          "line-width": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            4,
+            4,
+            10,
+            6.5,
+            15,
+            9,
+          ],
+        },
+      });
+
       map.addLayer({
         id: "tracks-hit",
         type: "line",
@@ -126,6 +195,64 @@ export function TrailMap({ bbox }: TrailMapProps) {
           "line-width": 16,
         },
       });
+    }
+
+    const {
+      selectedSports: sp,
+      selectedCountries: co,
+      selectedUsers: us,
+      selectedActivityId: actId,
+      terrain3d: t3d,
+    } = latestPropsRef.current;
+
+    const filter = buildFilterExpression(sp, co, us);
+    for (const id of TRACK_LAYER_IDS) {
+      if (map.getLayer(id)) {
+        map.setFilter(id, filter);
+      }
+    }
+    if (map.getLayer("tracks-selected")) {
+      map.setFilter("tracks-selected", ["==", ["get", "id"], actId ?? ""]);
+    }
+
+    if (t3d) {
+      if (!map.getSource("terrain-dem")) {
+        map.addSource("terrain-dem", {
+          type: "raster-dem",
+          tiles: [
+            "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
+          ],
+          encoding: "terrarium",
+          tileSize: 256,
+          maxzoom: 15,
+        });
+      }
+      map.setTerrain({ source: "terrain-dem", exaggeration: 1.4 });
+    } else if (map.getTerrain()) {
+      map.setTerrain(null);
+    }
+  }
+
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+
+    const map = new maplibregl.Map({
+      container: containerRef.current,
+      style: getStyleUrl(styleId),
+      center: [13.4, 52.52],
+      zoom: 6,
+      maxPitch: 70,
+      attributionControl: { compact: true },
+    });
+
+    map.addControl(new maplibregl.NavigationControl(), "bottom-right");
+    map.addControl(
+      new maplibregl.ScaleControl({ unit: "metric" }),
+      "bottom-left"
+    );
+
+    map.on("style.load", () => {
+      ensureOverlaysAndTerrain(map);
     });
 
     map.on("mouseenter", "tracks-hit", () => {
@@ -141,6 +268,9 @@ export function TrailMap({ bbox }: TrailMapProps) {
       if (!feature?.properties) return;
 
       const p = feature.properties;
+      const id = String(p.id ?? "");
+      latestPropsRef.current.onSelectActivity(id || null);
+
       const sport = String(p.activityType ?? "other");
       const color = getSportColor(sport);
       const name = escapeHtml(String(p.name ?? "Activity"));
@@ -148,13 +278,17 @@ export function TrailMap({ bbox }: TrailMapProps) {
       const dist = formatDistance(Number(p.distanceM ?? 0));
       const dur = formatDuration(Number(p.durationS ?? 0));
       const user = escapeHtml(String(p.user ?? ""));
+      const countryCode = p.country ? String(p.country) : "";
+      const countryBadge = countryCode
+        ? `<span>${countryFlag(countryCode)} ${escapeHtml(formatCountryName(countryCode))}</span>`
+        : "";
       const elev =
         p.elevationGainM != null && Number(p.elevationGainM) > 0
           ? `<span>↑ ${Math.round(Number(p.elevationGainM))} m</span>`
           : "";
 
       const html = `
-        <div style="min-width:190px;font-family:system-ui,sans-serif;">
+        <div style="min-width:200px;font-family:system-ui,sans-serif;">
           <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
             <span style="width:9px;height:9px;border-radius:9999px;background:${color};display:inline-block;"></span>
             <span style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:#94a3b8;">${escapeHtml(formatSportLabel(sport))}</span>
@@ -166,7 +300,10 @@ export function TrailMap({ bbox }: TrailMapProps) {
             <span>${dur}</span>
             ${elev}
           </div>
-          <div style="font-size:11px;color:#64748b;margin-top:6px;">${date}</div>
+          <div style="display:flex;justify-content:space-between;font-size:11px;color:#64748b;margin-top:6px;">
+            <span>${date}</span>
+            ${countryBadge}
+          </div>
         </div>
       `;
 
@@ -181,21 +318,82 @@ export function TrailMap({ bbox }: TrailMapProps) {
     return () => {
       map.remove();
       mapRef.current = null;
-      fittedRef.current = false;
     };
   }, []);
 
+  // Switch basemap style
   useEffect(() => {
-    if (!bbox || !mapRef.current || fittedRef.current) return;
-    fittedRef.current = true;
+    const map = mapRef.current;
+    if (!map || currentStyleRef.current === styleId) return;
+    currentStyleRef.current = styleId;
+    map.setStyle(getStyleUrl(styleId));
+  }, [styleId]);
+
+  // Update filters & selected highlight live
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded()) return;
+    const filter = buildFilterExpression(
+      selectedSports,
+      selectedCountries,
+      selectedUsers
+    );
+    for (const id of TRACK_LAYER_IDS) {
+      if (map.getLayer(id)) {
+        map.setFilter(id, filter);
+      }
+    }
+    if (map.getLayer("tracks-selected")) {
+      map.setFilter("tracks-selected", [
+        "==",
+        ["get", "id"],
+        selectedActivityId ?? "",
+      ]);
+    }
+  }, [selectedSports, selectedCountries, selectedUsers, selectedActivityId]);
+
+  // Toggle 3D terrain
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded()) return;
+    if (terrain3d) {
+      if (!map.getSource("terrain-dem")) {
+        map.addSource("terrain-dem", {
+          type: "raster-dem",
+          tiles: [
+            "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
+          ],
+          encoding: "terrarium",
+          tileSize: 256,
+          maxzoom: 15,
+        });
+      }
+      map.setTerrain({ source: "terrain-dem", exaggeration: 1.4 });
+      map.easeTo({ pitch: 55, duration: 500 });
+    } else {
+      if (map.getTerrain()) {
+        map.setTerrain(null);
+      }
+      map.easeTo({ pitch: 0, duration: 500 });
+    }
+  }, [terrain3d]);
+
+  // Fly to target bbox
+  useEffect(() => {
+    if (!flyTarget || !mapRef.current) return;
+    const [minLon, minLat, maxLon, maxLat] = flyTarget.bbox;
     mapRef.current.fitBounds(
       [
-        [bbox[0], bbox[1]],
-        [bbox[2], bbox[3]],
+        [minLon, minLat],
+        [maxLon, maxLat],
       ],
-      { padding: 60, maxZoom: 13, duration: 700 }
+      {
+        padding: { top: 80, bottom: 60, left: 360, right: 60 },
+        maxZoom: 14.5,
+        duration: 650,
+      }
     );
-  }, [bbox]);
+  }, [flyTarget]);
 
   return <div ref={containerRef} className="h-full w-full" />;
 }
