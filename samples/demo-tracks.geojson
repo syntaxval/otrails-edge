@@ -1,0 +1,83 @@
+{
+  "type": "FeatureCollection",
+  "features": [
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "demo-1",
+        "user": "demo",
+        "name": "Tiergarten Morning Run",
+        "activityType": "running",
+        "startTime": "2025-05-12T07:30:00Z",
+        "distanceM": 4820.0,
+        "durationS": 1560.0,
+        "elevationGainM": 24.0,
+        "visibility": "public"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [13.3412, 52.5145],
+          [13.3468, 52.5158],
+          [13.3531, 52.5162],
+          [13.3614, 52.5149],
+          [13.3679, 52.5122],
+          [13.3601, 52.5105],
+          [13.3504, 52.5114],
+          [13.3412, 52.5145]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "demo-2",
+        "user": "demo",
+        "name": "Lazienki Park Stroll",
+        "activityType": "walking",
+        "startTime": "2025-06-18T16:15:00Z",
+        "distanceM": 3150.0,
+        "durationS": 2400.0,
+        "elevationGainM": 18.0,
+        "visibility": "public"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [21.0285, 52.2121],
+          [21.0314, 52.2145],
+          [21.0352, 52.2156],
+          [21.0381, 52.2142],
+          [21.0365, 52.2116],
+          [21.0319, 52.2108],
+          [21.0285, 52.2121]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "properties": {
+        "id": "demo-3",
+        "user": "demo",
+        "name": "Morskie Oko Ridge Hike",
+        "activityType": "hiking",
+        "startTime": "2025-08-03T08:00:00Z",
+        "distanceM": 9450.0,
+        "durationS": 9900.0,
+        "elevationGainM": 640.0,
+        "visibility": "public"
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [20.1021, 49.2554],
+          [20.0985, 49.2421],
+          [20.0942, 49.2289],
+          [20.0881, 49.2165],
+          [20.0794, 49.2052],
+          [20.0715, 49.1986]
+        ]
+      }
+    }
+  ]
+}

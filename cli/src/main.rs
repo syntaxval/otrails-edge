@@ -1,3 +1,4 @@
+use std::fs;
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -5,9 +6,14 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 
 use otrails_edge::garmin::{ingest_garmin_zip, IngestOptions};
+use otrails_edge::tiles::{bake_tiles, format_bytes, TileFormat};
 
 #[derive(Parser)]
-#[command(name = "otrails-edge", version, about = "Fast Garmin trail parser and tile baker")]
+#[command(
+    name = "otrails-edge",
+    version,
+    about = "Fast Garmin trail parser and vector tile baker"
+)]
 struct Cli {
     #[command(subcommand)]
     command: Commands,
@@ -15,7 +21,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Parse a Garmin Connect export .zip into tracks.geojson and summary.json
+    /// Parse a Garmin Connect export .zip and bake vector tiles
     Ingest {
         /// Path to the Garmin export .zip archive
         #[arg(short, long)]
@@ -25,7 +31,7 @@ enum Commands {
         #[arg(short, long)]
         user: String,
 
-        /// Output directory for tracks.geojson and summary.json
+        /// Output directory for summary.json and tiles/ (or tracks.pmtiles)
         #[arg(short, long, default_value = "../web/public/data")]
         out: PathBuf,
 
@@ -36,6 +42,41 @@ enum Commands {
         /// Default visibility tag for tracks (private | shared | public)
         #[arg(long, default_value = "private")]
         visibility: String,
+
+        /// Maximum vector tile zoom level (default: 14)
+        #[arg(long, default_value_t = 14)]
+        max_zoom: u8,
+
+        /// Output a single tracks.pmtiles file instead of a /tiles/{z}/{x}/{y}.pbf directory
+        #[arg(long, default_value_t = false)]
+        pmtiles: bool,
+
+        /// Keep intermediate tracks.geojson in the output directory
+        #[arg(long, default_value_t = false)]
+        keep_geojson: bool,
+
+        /// Skip running tippecanoe (only generate tracks.geojson + summary.json)
+        #[arg(long, default_value_t = false)]
+        skip_tiles: bool,
+    },
+
+    /// Bake an existing GeoJSON file directly into vector tiles (useful for demo datasets)
+    Bake {
+        /// Path to a GeoJSON FeatureCollection
+        #[arg(short, long)]
+        input: PathBuf,
+
+        /// Output directory for tiles/ (or tracks.pmtiles)
+        #[arg(short, long, default_value = "../web/public/data")]
+        out: PathBuf,
+
+        /// Maximum vector tile zoom level (default: 14)
+        #[arg(long, default_value_t = 14)]
+        max_zoom: u8,
+
+        /// Output a single tracks.pmtiles file instead of a /tiles/{z}/{x}/{y}.pbf directory
+        #[arg(long, default_value_t = false)]
+        pmtiles: bool,
     },
 }
 
@@ -49,6 +90,10 @@ fn main() -> Result<()> {
             out,
             trim_meters,
             visibility,
+            max_zoom,
+            pmtiles,
+            keep_geojson,
+            skip_tiles,
         } => {
             let started = Instant::now();
             let report = ingest_garmin_zip(&IngestOptions {
@@ -60,19 +105,69 @@ fn main() -> Result<()> {
             })?;
 
             println!(
-                "Scanned {} .fit files -> {} GPS tracks found ({} written, {} skipped as shorter than trim) in {:.2}s",
+                "Parsed {} .fit files -> {} GPS tracks found ({} written, {} skipped as shorter than trim) in {:.2}s",
                 report.fit_files_scanned,
                 report.gps_tracks_found,
                 report.tracks_written,
                 report.tracks_skipped_short,
                 started.elapsed().as_secs_f64()
             );
-            println!(
-                "Total distance: {:.1} km",
-                report.total_distance_m / 1000.0
-            );
-            println!("GeoJSON: {}", report.geojson_path.display());
+            println!("Total distance: {:.1} km", report.total_distance_m / 1000.0);
             println!("Summary: {}", report.summary_path.display());
+
+            if !skip_tiles {
+                let bake_started = Instant::now();
+                let format = if pmtiles {
+                    TileFormat::Pmtiles
+                } else {
+                    TileFormat::Directory
+                };
+                let bake = bake_tiles(&report.geojson_path, &out, format, max_zoom)?;
+                match bake.format {
+                    TileFormat::Directory => {
+                        println!(
+                            "Baked {} .pbf tiles ({}) into {} in {:.2}s",
+                            bake.tile_count,
+                            format_bytes(bake.total_bytes),
+                            bake.output_path.display(),
+                            bake_started.elapsed().as_secs_f64()
+                        );
+                    }
+                    TileFormat::Pmtiles => {
+                        println!(
+                            "Baked {} ({}) in {:.2}s",
+                            bake.output_path.display(),
+                            format_bytes(bake.total_bytes),
+                            bake_started.elapsed().as_secs_f64()
+                        );
+                    }
+                }
+
+                if !keep_geojson {
+                    let _ = fs::remove_file(&report.geojson_path);
+                }
+            }
+        }
+        Commands::Bake {
+            input,
+            out,
+            max_zoom,
+            pmtiles,
+        } => {
+            let started = Instant::now();
+            let format = if pmtiles {
+                TileFormat::Pmtiles
+            } else {
+                TileFormat::Directory
+            };
+            let bake = bake_tiles(&input, &out, format, max_zoom)?;
+            println!(
+                "Baked {} tile(s) ({}) into {} in {:.2}s",
+                bake.tile_count,
+                format_bytes(bake.total_bytes),
+                bake.output_path.display(),
+                started.elapsed().as_secs_f64()
+            );
         }
     }
 

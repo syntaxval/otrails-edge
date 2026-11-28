@@ -1,4 +1,5 @@
 pub mod fit;
 pub mod garmin;
 pub mod models;
+pub mod tiles;
 pub mod trim;
