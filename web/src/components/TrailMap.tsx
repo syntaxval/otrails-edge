@@ -32,6 +32,44 @@ interface TrailMapProps {
 
 const TRACK_LAYER_IDS = ["tracks-casing", "tracks-line", "tracks-hit"];
 
+// Tweak track appearance here:
+const TRACK_STYLE = {
+  /** Default opacity of unselected tracks (0 = invisible, 1 = solid) */
+  defaultOpacity: 0.68,
+  /** Opacity of other tracks while one track is selected */
+  dimmedOpacity: 0.38,
+  /** Subtle dark halo behind unselected tracks */
+  defaultCasingOpacity: 0.25,
+  dimmedCasingOpacity: 0.12,
+  /** Selected track highlight color & outer casing */
+  selectedColor: "#00d4ff",
+  selectedCasingColor: "#083344",
+};
+
+const TRACK_LINE_WIDTH: maplibregl.ExpressionSpecification = [
+  "interpolate",
+  ["linear"],
+  ["zoom"],
+  4,
+  1.1,
+  10,
+  2.0,
+  15,
+  3.0,
+];
+
+const TRACK_CASING_WIDTH: maplibregl.ExpressionSpecification = [
+  "interpolate",
+  ["linear"],
+  ["zoom"],
+  4,
+  2.0,
+  10,
+  3.2,
+  15,
+  4.6,
+];
+
 function escapeHtml(text: string): string {
   return text
     .replace(/&/g, "&amp;")
@@ -122,18 +160,8 @@ export function TrailMap({
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
           "line-color": "#0f172a",
-          "line-opacity": 0.2,
-          "line-width": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            4,
-            2,
-            10,
-            3.2,
-            15,
-            4.6,
-          ],
+          "line-opacity": TRACK_STYLE.defaultCasingOpacity,
+          "line-width": TRACK_CASING_WIDTH,
         },
       });
 
@@ -145,18 +173,8 @@ export function TrailMap({
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
           "line-color": buildColorExpression(),
-          "line-opacity": 0.52,
-          "line-width": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            4,
-            1.1,
-            10,
-            2.0,
-            15,
-            3.0,
-          ],
+          "line-opacity": TRACK_STYLE.defaultOpacity,
+          "line-width": TRACK_LINE_WIDTH,
         },
       });
 
@@ -168,19 +186,9 @@ export function TrailMap({
         filter: ["==", ["get", "id"], ""],
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
-          "line-color": "#083344",
+          "line-color": TRACK_STYLE.selectedCasingColor,
           "line-opacity": 0.9,
-          "line-width": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            4,
-            5.5,
-            10,
-            8,
-            15,
-            10.5,
-          ],
+          "line-width": TRACK_CASING_WIDTH,
         },
       });
 
@@ -192,19 +200,9 @@ export function TrailMap({
         filter: ["==", ["get", "id"], ""],
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
-          "line-color": "#00d4ff",
+          "line-color": TRACK_STYLE.selectedColor,
           "line-opacity": 1,
-          "line-width": [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            4,
-            3.2,
-            10,
-            5,
-            15,
-            6.5,
-          ],
+          "line-width": TRACK_LINE_WIDTH,
         },
       });
 
@@ -247,10 +245,18 @@ export function TrailMap({
       map.setFilter("tracks-selected", selectedFilter);
     }
     if (map.getLayer("tracks-line")) {
-      map.setPaintProperty("tracks-line", "line-opacity", actId ? 0.3 : 0.52);
+      map.setPaintProperty(
+        "tracks-line",
+        "line-opacity",
+        actId ? TRACK_STYLE.dimmedOpacity : TRACK_STYLE.defaultOpacity
+      );
     }
     if (map.getLayer("tracks-casing")) {
-      map.setPaintProperty("tracks-casing", "line-opacity", actId ? 0.1 : 0.2);
+      map.setPaintProperty(
+        "tracks-casing",
+        "line-opacity",
+        actId ? TRACK_STYLE.dimmedCasingOpacity : TRACK_STYLE.defaultCasingOpacity
+      );
     }
 
     if (t3d) {
@@ -396,14 +402,18 @@ export function TrailMap({
       map.setPaintProperty(
         "tracks-line",
         "line-opacity",
-        selectedActivityId ? 0.3 : 0.52
+        selectedActivityId
+          ? TRACK_STYLE.dimmedOpacity
+          : TRACK_STYLE.defaultOpacity
       );
     }
     if (map.getLayer("tracks-casing")) {
       map.setPaintProperty(
         "tracks-casing",
         "line-opacity",
-        selectedActivityId ? 0.1 : 0.2
+        selectedActivityId
+          ? TRACK_STYLE.dimmedCasingOpacity
+          : TRACK_STYLE.defaultCasingOpacity
       );
     }
   }, [selectedSports, selectedCountries, selectedUsers, selectedActivityId]);
