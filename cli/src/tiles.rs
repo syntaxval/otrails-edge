@@ -82,7 +82,7 @@ pub fn bake_tiles(
     }
 
     let output = cmd.output().context(
-        "failed to run `tippecanoe` — install felt/tippecanoe first (e.g. `brew install tippecanoe`)",
+        "failed to run `tippecanoe`. Install felt/tippecanoe first (e.g. `brew install tippecanoe`)",
     )?;
 
     if !output.status.success() {

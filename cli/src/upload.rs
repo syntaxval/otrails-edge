@@ -95,7 +95,7 @@ fn collect_tiles(tiles_root: &Path) -> Result<Vec<TileUploadItem>> {
 pub fn upload_dataset(cfg: &CliConfig, data_dir: &Path) -> Result<UploadReport> {
     let summary_path = data_dir.join("summary.json");
     let summary_bytes = fs::read(&summary_path)
-        .with_context(|| format!("missing {} — run `otrails-edge ingest` first", summary_path.display()))?;
+        .with_context(|| format!("missing {}. Run `otrails-edge ingest` first", summary_path.display()))?;
     let summary: Value = serde_json::from_slice(&summary_bytes)?;
 
     let tiles = collect_tiles(&data_dir.join("tiles"))?;

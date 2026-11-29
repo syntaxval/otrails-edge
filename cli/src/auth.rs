@@ -50,7 +50,7 @@ pub fn load_config() -> Result<CliConfig> {
     let path = config_path()?;
     let bytes = fs::read(&path).with_context(|| {
         format!(
-            "not authenticated (could not read {}) — run `otrails-edge auth` first",
+            "not authenticated (could not read {}). Run `otrails-edge auth` first",
             path.display()
         )
     })?;
@@ -79,7 +79,7 @@ pub fn login_with_pat(raw_url: &str, token: &str) -> Result<(String, PathBuf)> {
 
     let me: MeResponse = res.json().context("unexpected response from /api/auth/me")?;
     let Some(user) = me.user else {
-        bail!("token was rejected — check that your PAT is valid and D1 is bound");
+        bail!("token was rejected. Check that your PAT is valid and D1 is bound");
     };
 
     let path = save_config(&CliConfig {

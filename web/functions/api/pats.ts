@@ -51,7 +51,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     {
       id: res.meta?.last_row_id,
       label,
-      token: plaintext, // Shown ONCE — only the SHA-256 hash is stored in D1
+      token: plaintext, // Shown once. Only the SHA-256 hash is stored in D1.
     },
     201
   );

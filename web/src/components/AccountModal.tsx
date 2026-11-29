@@ -285,7 +285,7 @@ export function AccountModal({ user, onClose, onLogout }: AccountModalProps) {
           {user.isAdmin && (
             <section className="space-y-2.5 border-t border-slate-800 pt-5">
               <div className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                Admin — Reset Another User&apos;s Password
+                Reset another user&apos;s password
               </div>
               <form onSubmit={handleAdminReset} className="space-y-2">
                 <input

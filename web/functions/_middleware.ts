@@ -50,7 +50,7 @@ function legacyLoginPageHtml(errorMessage?: string): string {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <link rel="icon" type="image/svg+xml" href="/otrails.svg" />
-  <title>Sign in — otrails-edge</title>
+  <title>Sign in | otrails-edge</title>
   <style>
     *{box-sizing:border-box}
     body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#020617;color:#f1f5f9;font-family:system-ui,-apple-system,sans-serif;padding:1rem}
