@@ -1,4 +1,4 @@
-import { Layers, Maximize2, Mountain } from "lucide-react";
+import { Crosshair, Layers, Mountain } from "lucide-react";
 import { BASEMAP_STYLES, type BasemapStyleId } from "../types";
 
 interface MapControlsProps {
@@ -6,7 +6,8 @@ interface MapControlsProps {
   onChangeStyle: (id: BasemapStyleId) => void;
   terrain3d: boolean;
   onToggleTerrain: () => void;
-  onResetView: () => void;
+  showRecenter: boolean;
+  onRecenter: () => void;
 }
 
 export function MapControls({
@@ -14,10 +15,11 @@ export function MapControls({
   onChangeStyle,
   terrain3d,
   onToggleTerrain,
-  onResetView,
+  showRecenter,
+  onRecenter,
 }: MapControlsProps) {
   return (
-    <div className="fixed top-4 right-4 z-10 flex flex-wrap items-center gap-2">
+    <div className="fixed top-3 right-3 z-10 flex flex-wrap items-center justify-end gap-2 md:top-4 md:right-4">
       <div className="flex items-center gap-1 rounded-xl border border-slate-700/60 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md">
         <Layers className="ml-1.5 mr-1 h-3.5 w-3.5 text-slate-400" />
         {BASEMAP_STYLES.map((style) => (
@@ -50,15 +52,17 @@ export function MapControls({
         3D
       </button>
 
-      <button
-        type="button"
-        onClick={onResetView}
-        title="Fit all visible trails"
-        className="flex items-center gap-1.5 rounded-xl border border-slate-700/60 bg-slate-900/90 px-3 py-1.5 text-xs font-medium text-slate-300 shadow-xl backdrop-blur-md transition hover:bg-slate-800 hover:text-white"
-      >
-        <Maximize2 className="h-3.5 w-3.5" />
-        Fit
-      </button>
+      {showRecenter && (
+        <button
+          type="button"
+          onClick={onRecenter}
+          title="Re-center selected trail"
+          className="flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-slate-900/90 px-3 py-1.5 text-xs font-medium text-emerald-200 shadow-xl backdrop-blur-md transition hover:bg-slate-800 hover:text-white"
+        >
+          <Crosshair className="h-3.5 w-3.5" />
+          Re-center
+        </button>
+      )}
     </div>
   );
 }

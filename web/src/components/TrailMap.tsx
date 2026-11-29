@@ -382,13 +382,16 @@ export function TrailMap({
   useEffect(() => {
     if (!flyTarget || !mapRef.current) return;
     const [minLon, minLat, maxLon, maxLat] = flyTarget.bbox;
+    const isDesktop = window.innerWidth >= 768;
     mapRef.current.fitBounds(
       [
         [minLon, minLat],
         [maxLon, maxLat],
       ],
       {
-        padding: { top: 80, bottom: 60, left: 360, right: 60 },
+        padding: isDesktop
+          ? { top: 80, bottom: 60, left: 390, right: 60 }
+          : { top: 72, bottom: 110, left: 32, right: 32 },
         maxZoom: 14.5,
         duration: 650,
       }

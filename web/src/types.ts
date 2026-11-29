@@ -26,23 +26,18 @@ export interface DatasetSummary {
   activities: ActivitySummary[];
 }
 
-export type BasemapStyleId = "liberty" | "bright" | "positron";
+export type BasemapStyleId = "positron" | "bright";
 
 export const BASEMAP_STYLES: { id: BasemapStyleId; label: string; url: string }[] = [
   {
-    id: "liberty",
-    label: "Liberty",
-    url: "https://tiles.openfreemap.org/styles/liberty",
+    id: "positron",
+    label: "Positron",
+    url: "https://tiles.openfreemap.org/styles/positron",
   },
   {
     id: "bright",
     label: "Bright",
     url: "https://tiles.openfreemap.org/styles/bright",
-  },
-  {
-    id: "positron",
-    label: "Positron",
-    url: "https://tiles.openfreemap.org/styles/positron",
   },
 ];
 

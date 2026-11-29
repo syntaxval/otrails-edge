@@ -12,8 +12,10 @@ import {
 export function App() {
   const [summary, setSummary] = useState<DatasetSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [styleId, setStyleId] = useState<BasemapStyleId>("liberty");
+  const [sidebarOpen, setSidebarOpen] = useState(() =>
+    typeof window !== "undefined" ? window.innerWidth >= 768 : true
+  );
+  const [styleId, setStyleId] = useState<BasemapStyleId>("positron");
   const [terrain3d, setTerrain3d] = useState(false);
 
   const [selectedSports, setSelectedSports] = useState<string[]>([]);
@@ -55,7 +57,10 @@ export function App() {
     if (!summary) return [];
     const q = searchQuery.trim().toLowerCase();
     return summary.activities.filter((a) => {
-      if (selectedSports.length > 0 && !selectedSports.includes(a.activityType)) {
+      if (
+        selectedSports.length > 0 &&
+        !selectedSports.includes(a.activityType)
+      ) {
         return false;
       }
       if (
@@ -73,6 +78,14 @@ export function App() {
       return true;
     });
   }, [summary, selectedSports, selectedCountries, selectedUsers, searchQuery]);
+
+  const selectedActivity = useMemo(
+    () =>
+      selectedActivityId
+        ? (summary?.activities.find((a) => a.id === selectedActivityId) ?? null)
+        : null,
+    [summary, selectedActivityId]
+  );
 
   function toggleItem(list: string[], value: string): string[] {
     return list.includes(value)
@@ -95,14 +108,23 @@ export function App() {
   }
 
   function handleSelectActivity(act: ActivitySummary) {
+    if (selectedActivityId === act.id) {
+      setSelectedActivityId(null);
+      const visibleBbox = mergeBboxes(filteredActivities.map((a) => a.bbox));
+      flyTo(visibleBbox ?? summary?.bbox ?? null);
+      return;
+    }
     setSelectedActivityId(act.id);
     flyTo(act.bbox);
+    if (window.innerWidth < 768) {
+      setSidebarOpen(false);
+    }
   }
 
-  function handleResetView() {
-    setSelectedActivityId(null);
-    const visibleBbox = mergeBboxes(filteredActivities.map((a) => a.bbox));
-    flyTo(visibleBbox ?? summary?.bbox ?? null);
+  function handleRecenter() {
+    if (selectedActivity) {
+      flyTo(selectedActivity.bbox);
+    }
   }
 
   function handleClearFilters() {
@@ -151,7 +173,8 @@ export function App() {
         onChangeStyle={setStyleId}
         terrain3d={terrain3d}
         onToggleTerrain={() => setTerrain3d((v) => !v)}
-        onResetView={handleResetView}
+        showRecenter={selectedActivity !== null}
+        onRecenter={handleRecenter}
       />
     </div>
   );
