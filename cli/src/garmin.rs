@@ -10,7 +10,7 @@ use rayon::prelude::*;
 use serde::Deserialize;
 use zip::ZipArchive;
 
-use crate::dwell::split_moving_and_dwell;
+use crate::dwell::{split_moving_and_dwell, DWELL_MIN_POINTS, DWELL_RADIUS_METERS};
 use crate::fit::{parse_fit_bytes, ParsedFitTrack};
 use crate::models::{
     compute_bbox, merge_bboxes, ActivityProperties, ActivitySummary, DatasetSummary,
@@ -238,7 +238,7 @@ pub fn ingest_garmin_zip(opts: &IngestOptions<'_>) -> Result<IngestReport> {
         let (moving_segments, dwell_points) = if is_court_sport {
             (Vec::new(), trimmed.clone())
         } else {
-            let split = split_moving_and_dwell(&trimmed, 40.0, 20);
+            let split = split_moving_and_dwell(&trimmed, DWELL_RADIUS_METERS, DWELL_MIN_POINTS);
             (split.moving_segments, split.dwell_points)
         };
 
