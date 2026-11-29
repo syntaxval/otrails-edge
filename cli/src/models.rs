@@ -51,7 +51,14 @@ pub struct GeoJsonFeature {
     #[serde(rename = "type")]
     pub kind: &'static str,
     pub properties: ActivityProperties,
-    pub geometry: GeoJsonLineString,
+    pub geometry: GeoJsonGeometry,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(tag = "type")]
+pub enum GeoJsonGeometry {
+    LineString { coordinates: Vec<[f64; 2]> },
+    MultiLineString { coordinates: Vec<Vec<[f64; 2]>> },
 }
 
 #[derive(Debug, Serialize)]

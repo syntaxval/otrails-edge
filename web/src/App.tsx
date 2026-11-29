@@ -16,7 +16,6 @@ export function App() {
     typeof window !== "undefined" ? window.innerWidth >= 768 : true
   );
   const [styleId, setStyleId] = useState<BasemapStyleId>("positron");
-  const [heatmapMode, setHeatmapMode] = useState(false);
   const [terrain3d, setTerrain3d] = useState(false);
 
   const [selectedSports, setSelectedSports] = useState<string[]>([]);
@@ -141,7 +140,6 @@ export function App() {
     <div className="relative h-full w-full">
       <TrailMap
         styleId={styleId}
-        heatmapMode={heatmapMode}
         terrain3d={terrain3d}
         selectedSports={selectedSports}
         selectedCountries={selectedCountries}
@@ -173,8 +171,6 @@ export function App() {
       <MapControls
         styleId={styleId}
         onChangeStyle={setStyleId}
-        heatmapMode={heatmapMode}
-        onToggleHeatmap={() => setHeatmapMode((v) => !v)}
         terrain3d={terrain3d}
         onToggleTerrain={() => setTerrain3d((v) => !v)}
         showRecenter={selectedActivity !== null}

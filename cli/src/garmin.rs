@@ -10,10 +10,11 @@ use rayon::prelude::*;
 use serde::Deserialize;
 use zip::ZipArchive;
 
+use crate::dwell::split_moving_and_dwell;
 use crate::fit::{parse_fit_bytes, ParsedFitTrack};
 use crate::models::{
     compute_bbox, merge_bboxes, ActivityProperties, ActivitySummary, DatasetSummary,
-    GeoJsonFeature, GeoJsonFeatureCollection, GeoJsonLineString, GeoJsonPoint,
+    GeoJsonFeature, GeoJsonFeatureCollection, GeoJsonGeometry, GeoJsonPoint,
     GeoJsonPointCollection, GeoJsonPointFeature, PointProperties,
 };
 use crate::trim::{track_distance_meters, trim_track};
@@ -231,15 +232,17 @@ pub fn ingest_garmin_zip(opts: &IngestOptions<'_>) -> Result<IngestReport> {
         global_bbox = Some(merge_bboxes(global_bbox, bbox));
         activity_types_set.insert(activity_type.clone());
 
-        let coords: Vec<[f64; 2]> = trimmed.iter().map(|p| [p.lon, p.lat]).collect();
-
-        // Sample points for the GPU heatmap layer (keep higher density for court sports, stride long walks)
-        let stride = if activity_type.contains("tennis") {
-            1
+        // Court sports (e.g. tennis) render entirely as heatmap; normal tracks split out
+        // stationary/jittery dwell clusters (e.g. sitting in a cafe or mall) into heatmap points.
+        let is_court_sport = activity_type.contains("tennis");
+        let (moving_segments, dwell_points) = if is_court_sport {
+            (Vec::new(), trimmed.clone())
         } else {
-            (trimmed.len() / 500).max(1)
+            let split = split_moving_and_dwell(&trimmed, 40.0, 20);
+            (split.moving_segments, split.dwell_points)
         };
-        for p in trimmed.iter().step_by(stride) {
+
+        for p in &dwell_points {
             point_features.push(GeoJsonPointFeature {
                 kind: "Feature",
                 properties: PointProperties {
@@ -255,25 +258,40 @@ pub fn ingest_garmin_zip(opts: &IngestOptions<'_>) -> Result<IngestReport> {
             });
         }
 
-        features.push(GeoJsonFeature {
-            kind: "Feature",
-            properties: ActivityProperties {
-                id: id.clone(),
-                user: opts.user.to_string(),
-                name: name.clone(),
-                activity_type: activity_type.clone(),
-                country: country.clone(),
-                start_time: start_time.clone(),
-                distance_m: (distance_m * 10.0).round() / 10.0,
-                duration_s: duration_s.round(),
-                elevation_gain_m: elevation_gain_m.map(|e| (e * 10.0).round() / 10.0),
-                visibility: opts.visibility.to_string(),
-            },
-            geometry: GeoJsonLineString {
-                kind: "LineString",
-                coordinates: coords,
-            },
-        });
+        if !moving_segments.is_empty() {
+            let geometry = if moving_segments.len() == 1 {
+                GeoJsonGeometry::LineString {
+                    coordinates: moving_segments[0]
+                        .iter()
+                        .map(|p| [p.lon, p.lat])
+                        .collect(),
+                }
+            } else {
+                GeoJsonGeometry::MultiLineString {
+                    coordinates: moving_segments
+                        .iter()
+                        .map(|seg| seg.iter().map(|p| [p.lon, p.lat]).collect())
+                        .collect(),
+                }
+            };
+
+            features.push(GeoJsonFeature {
+                kind: "Feature",
+                properties: ActivityProperties {
+                    id: id.clone(),
+                    user: opts.user.to_string(),
+                    name: name.clone(),
+                    activity_type: activity_type.clone(),
+                    country: country.clone(),
+                    start_time: start_time.clone(),
+                    distance_m: (distance_m * 10.0).round() / 10.0,
+                    duration_s: duration_s.round(),
+                    elevation_gain_m: elevation_gain_m.map(|e| (e * 10.0).round() / 10.0),
+                    visibility: opts.visibility.to_string(),
+                },
+                geometry,
+            });
+        }
 
         activity_summaries.push(ActivitySummary {
             id,

@@ -21,7 +21,6 @@ export interface FlyTarget {
 
 interface TrailMapProps {
   styleId: BasemapStyleId;
-  heatmapMode: boolean;
   terrain3d: boolean;
   selectedSports: string[];
   selectedCountries: string[];
@@ -32,14 +31,6 @@ interface TrailMapProps {
 }
 
 const TRACK_LAYER_IDS = ["tracks-casing", "tracks-line", "tracks-hit"];
-const LINE_VISIBILITY_LAYERS = [
-  "tracks-casing",
-  "tracks-line",
-  "tracks-selected-casing",
-  "tracks-selected",
-];
-/** Sports rendered as a heatmap automatically even in normal line mode (e.g. court sports) */
-const AUTO_HEATMAP_SPORTS = ["tennis_v2"];
 
 // Tweak track appearance here:
 const TRACK_STYLE = {
@@ -96,51 +87,15 @@ function buildColorExpression(): maplibregl.ExpressionSpecification {
   return expr as maplibregl.ExpressionSpecification;
 }
 
-function buildLineFilterExpression(
-  sports: string[],
-  countries: string[],
-  users: string[]
-): maplibregl.FilterSpecification | null {
-  const clauses: unknown[] = ["all"];
-  // Hide auto-heatmap court sports from tangled line rendering
-  clauses.push([
-    "!",
-    ["in", ["get", "activityType"], ["literal", AUTO_HEATMAP_SPORTS]],
-  ]);
-  if (sports.length > 0) {
-    clauses.push(["in", ["get", "activityType"], ["literal", sports]]);
-  }
-  if (countries.length > 0) {
-    clauses.push(["in", ["get", "country"], ["literal", countries]]);
-  }
-  if (users.length > 0) {
-    clauses.push(["in", ["get", "user"], ["literal", users]]);
-  }
-  return clauses as maplibregl.FilterSpecification;
-}
-
-function buildHeatmapFilterExpression(
-  heatmapMode: boolean,
+function buildFilterExpression(
   sports: string[],
   countries: string[],
   users: string[],
-  selectedActivityId: string | null
-): maplibregl.FilterSpecification {
+  onlyActivityId?: string | null
+): maplibregl.FilterSpecification | null {
   const clauses: unknown[] = ["all"];
-  if (heatmapMode) {
-    if (selectedActivityId) {
-      clauses.push(["==", ["get", "id"], selectedActivityId]);
-    }
-  } else {
-    // In normal line mode, automatically render court sports (e.g. tennis) as a heatmap
-    clauses.push([
-      "in",
-      ["get", "activityType"],
-      ["literal", AUTO_HEATMAP_SPORTS],
-    ]);
-    if (selectedActivityId) {
-      clauses.push(["==", ["get", "id"], selectedActivityId]);
-    }
+  if (onlyActivityId) {
+    clauses.push(["==", ["get", "id"], onlyActivityId]);
   }
   if (sports.length > 0) {
     clauses.push(["in", ["get", "activityType"], ["literal", sports]]);
@@ -151,7 +106,9 @@ function buildHeatmapFilterExpression(
   if (users.length > 0) {
     clauses.push(["in", ["get", "user"], ["literal", users]]);
   }
-  return clauses as maplibregl.FilterSpecification;
+  return clauses.length > 1
+    ? (clauses as maplibregl.FilterSpecification)
+    : null;
 }
 
 function getStyleUrl(styleId: BasemapStyleId): string {
@@ -162,7 +119,6 @@ function getStyleUrl(styleId: BasemapStyleId): string {
 
 export function TrailMap({
   styleId,
-  heatmapMode,
   terrain3d,
   selectedSports,
   selectedCountries,
@@ -175,7 +131,6 @@ export function TrailMap({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const currentStyleRef = useRef<BasemapStyleId>(styleId);
   const latestPropsRef = useRef({
-    heatmapMode,
     terrain3d,
     selectedSports,
     selectedCountries,
@@ -184,7 +139,6 @@ export function TrailMap({
     onSelectActivity,
   });
   latestPropsRef.current = {
-    heatmapMode,
     terrain3d,
     selectedSports,
     selectedCountries,
@@ -192,6 +146,54 @@ export function TrailMap({
     selectedActivityId,
     onSelectActivity,
   };
+
+  function syncFiltersAndOpacity(map: maplibregl.Map) {
+    const {
+      selectedSports: sp,
+      selectedCountries: co,
+      selectedUsers: us,
+      selectedActivityId: actId,
+    } = latestPropsRef.current;
+
+    const filter = buildFilterExpression(sp, co, us);
+    for (const id of TRACK_LAYER_IDS) {
+      if (map.getLayer(id)) {
+        map.setFilter(id, filter);
+      }
+    }
+    if (map.getLayer("tracks-heatmap")) {
+      // When a track is selected, focus heatmap on that track's dwell/court points (if any)
+      map.setFilter(
+        "tracks-heatmap",
+        buildFilterExpression(sp, co, us, actId)
+      );
+    }
+    const selectedFilter: maplibregl.FilterSpecification = [
+      "==",
+      ["get", "id"],
+      actId ?? "",
+    ];
+    if (map.getLayer("tracks-selected-casing")) {
+      map.setFilter("tracks-selected-casing", selectedFilter);
+    }
+    if (map.getLayer("tracks-selected")) {
+      map.setFilter("tracks-selected", selectedFilter);
+    }
+    if (map.getLayer("tracks-line")) {
+      map.setPaintProperty(
+        "tracks-line",
+        "line-opacity",
+        actId ? TRACK_STYLE.dimmedOpacity : TRACK_STYLE.defaultOpacity
+      );
+    }
+    if (map.getLayer("tracks-casing")) {
+      map.setPaintProperty(
+        "tracks-casing",
+        "line-opacity",
+        actId ? TRACK_STYLE.dimmedCasingOpacity : TRACK_STYLE.defaultCasingOpacity
+      );
+    }
+  }
 
   function ensureOverlaysAndTerrain(map: maplibregl.Map) {
     if (!map.getSource("otrails")) {
@@ -256,6 +258,7 @@ export function TrailMap({
         },
       });
 
+      // Thermal heatmap for court sports (tennis) and auto-detected stationary/cafe dwell clusters
       map.addLayer({
         id: "tracks-heatmap",
         type: "heatmap",
@@ -321,63 +324,9 @@ export function TrailMap({
       });
     }
 
-    const {
-      heatmapMode: hm,
-      selectedSports: sp,
-      selectedCountries: co,
-      selectedUsers: us,
-      selectedActivityId: actId,
-      terrain3d: t3d,
-    } = latestPropsRef.current;
+    syncFiltersAndOpacity(map);
 
-    const lineFilter = buildLineFilterExpression(sp, co, us);
-    for (const id of TRACK_LAYER_IDS) {
-      if (map.getLayer(id)) {
-        map.setFilter(id, id === "tracks-hit" ? null : lineFilter);
-      }
-    }
-    const lineVis = hm ? "none" : "visible";
-    for (const id of LINE_VISIBILITY_LAYERS) {
-      if (map.getLayer(id)) {
-        map.setLayoutProperty(id, "visibility", lineVis);
-      }
-    }
-    if (map.getLayer("tracks-heatmap")) {
-      map.setFilter(
-        "tracks-heatmap",
-        buildHeatmapFilterExpression(hm, sp, co, us, actId)
-      );
-    }
-    const selectedFilter: maplibregl.FilterSpecification = [
-      "all",
-      ["==", ["get", "id"], actId ?? ""],
-      [
-        "!",
-        ["in", ["get", "activityType"], ["literal", AUTO_HEATMAP_SPORTS]],
-      ],
-    ];
-    if (map.getLayer("tracks-selected-casing")) {
-      map.setFilter("tracks-selected-casing", selectedFilter);
-    }
-    if (map.getLayer("tracks-selected")) {
-      map.setFilter("tracks-selected", selectedFilter);
-    }
-    if (map.getLayer("tracks-line")) {
-      map.setPaintProperty(
-        "tracks-line",
-        "line-opacity",
-        actId ? TRACK_STYLE.dimmedOpacity : TRACK_STYLE.defaultOpacity
-      );
-    }
-    if (map.getLayer("tracks-casing")) {
-      map.setPaintProperty(
-        "tracks-casing",
-        "line-opacity",
-        actId ? TRACK_STYLE.dimmedCasingOpacity : TRACK_STYLE.defaultCasingOpacity
-      );
-    }
-
-    if (t3d) {
+    if (latestPropsRef.current.terrain3d) {
       if (!map.getSource("terrain-dem")) {
         map.addSource("terrain-dem", {
           type: "raster-dem",
@@ -491,77 +440,12 @@ export function TrailMap({
     map.setStyle(getStyleUrl(styleId));
   }, [styleId]);
 
-  // Update filters, heatmap mode & selected highlight live
+  // Update filters & selected highlight live
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !map.isStyleLoaded()) return;
-    const lineFilter = buildLineFilterExpression(
-      selectedSports,
-      selectedCountries,
-      selectedUsers
-    );
-    for (const id of TRACK_LAYER_IDS) {
-      if (map.getLayer(id)) {
-        map.setFilter(id, id === "tracks-hit" ? null : lineFilter);
-      }
-    }
-    const lineVis = heatmapMode ? "none" : "visible";
-    for (const id of LINE_VISIBILITY_LAYERS) {
-      if (map.getLayer(id)) {
-        map.setLayoutProperty(id, "visibility", lineVis);
-      }
-    }
-    if (map.getLayer("tracks-heatmap")) {
-      map.setFilter(
-        "tracks-heatmap",
-        buildHeatmapFilterExpression(
-          heatmapMode,
-          selectedSports,
-          selectedCountries,
-          selectedUsers,
-          selectedActivityId
-        )
-      );
-    }
-    const selectedFilter: maplibregl.FilterSpecification = [
-      "all",
-      ["==", ["get", "id"], selectedActivityId ?? ""],
-      [
-        "!",
-        ["in", ["get", "activityType"], ["literal", AUTO_HEATMAP_SPORTS]],
-      ],
-    ];
-    if (map.getLayer("tracks-selected-casing")) {
-      map.setFilter("tracks-selected-casing", selectedFilter);
-    }
-    if (map.getLayer("tracks-selected")) {
-      map.setFilter("tracks-selected", selectedFilter);
-    }
-    if (map.getLayer("tracks-line")) {
-      map.setPaintProperty(
-        "tracks-line",
-        "line-opacity",
-        selectedActivityId
-          ? TRACK_STYLE.dimmedOpacity
-          : TRACK_STYLE.defaultOpacity
-      );
-    }
-    if (map.getLayer("tracks-casing")) {
-      map.setPaintProperty(
-        "tracks-casing",
-        "line-opacity",
-        selectedActivityId
-          ? TRACK_STYLE.dimmedCasingOpacity
-          : TRACK_STYLE.defaultCasingOpacity
-      );
-    }
-  }, [
-    heatmapMode,
-    selectedSports,
-    selectedCountries,
-    selectedUsers,
-    selectedActivityId,
-  ]);
+    syncFiltersAndOpacity(map);
+  }, [selectedSports, selectedCountries, selectedUsers, selectedActivityId]);
 
   // Toggle 3D terrain
   useEffect(() => {
