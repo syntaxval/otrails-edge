@@ -4,6 +4,7 @@ import {
   BASEMAP_STYLES,
   type BasemapStyleId,
   DEFAULT_SPORT_COLOR,
+  type LiveTracksGeoJson,
   SPORT_COLORS,
   countryFlag,
   formatCountryName,
@@ -22,6 +23,7 @@ export interface FlyTarget {
 interface TrailMapProps {
   styleId: BasemapStyleId;
   tilesBaseUrl: string;
+  liveTracksGeoJson: LiveTracksGeoJson | null;
   terrain3d: boolean;
   selectedSports: string[];
   selectedCountries: string[];
@@ -31,7 +33,18 @@ interface TrailMapProps {
   onSelectActivity: (id: string | null) => void;
 }
 
-const TRACK_LAYER_IDS = ["tracks-casing", "tracks-line", "tracks-hit"];
+const TRACK_LAYER_IDS = [
+  "tracks-casing",
+  "tracks-line",
+  "tracks-hit",
+  "live-tracks-casing",
+  "live-tracks-line",
+  "live-tracks-hit",
+];
+const EMPTY_FC: LiveTracksGeoJson = {
+  type: "FeatureCollection",
+  features: [],
+};
 
 // Tweak track appearance here:
 const TRACK_STYLE = {
@@ -121,6 +134,7 @@ function getStyleUrl(styleId: BasemapStyleId): string {
 export function TrailMap({
   styleId,
   tilesBaseUrl,
+  liveTracksGeoJson,
   terrain3d,
   selectedSports,
   selectedCountries,
@@ -134,6 +148,7 @@ export function TrailMap({
   const currentStyleRef = useRef<BasemapStyleId>(styleId);
   const latestPropsRef = useRef({
     tilesBaseUrl,
+    liveTracksGeoJson,
     terrain3d,
     selectedSports,
     selectedCountries,
@@ -143,6 +158,7 @@ export function TrailMap({
   });
   latestPropsRef.current = {
     tilesBaseUrl,
+    liveTracksGeoJson,
     terrain3d,
     selectedSports,
     selectedCountries,
@@ -177,25 +193,35 @@ export function TrailMap({
       ["get", "id"],
       actId ?? "",
     ];
-    if (map.getLayer("tracks-selected-casing")) {
-      map.setFilter("tracks-selected-casing", selectedFilter);
+    for (const id of [
+      "tracks-selected-casing",
+      "tracks-selected",
+      "live-tracks-selected-casing",
+      "live-tracks-selected",
+    ]) {
+      if (map.getLayer(id)) {
+        map.setFilter(id, selectedFilter);
+      }
     }
-    if (map.getLayer("tracks-selected")) {
-      map.setFilter("tracks-selected", selectedFilter);
+    for (const id of ["tracks-line", "live-tracks-line"]) {
+      if (map.getLayer(id)) {
+        map.setPaintProperty(
+          id,
+          "line-opacity",
+          actId ? TRACK_STYLE.dimmedOpacity : TRACK_STYLE.defaultOpacity
+        );
+      }
     }
-    if (map.getLayer("tracks-line")) {
-      map.setPaintProperty(
-        "tracks-line",
-        "line-opacity",
-        actId ? TRACK_STYLE.dimmedOpacity : TRACK_STYLE.defaultOpacity
-      );
-    }
-    if (map.getLayer("tracks-casing")) {
-      map.setPaintProperty(
-        "tracks-casing",
-        "line-opacity",
-        actId ? TRACK_STYLE.dimmedCasingOpacity : TRACK_STYLE.defaultCasingOpacity
-      );
+    for (const id of ["tracks-casing", "live-tracks-casing"]) {
+      if (map.getLayer(id)) {
+        map.setPaintProperty(
+          id,
+          "line-opacity",
+          actId
+            ? TRACK_STYLE.dimmedCasingOpacity
+            : TRACK_STYLE.defaultCasingOpacity
+        );
+      }
     }
   }
 
@@ -328,6 +354,75 @@ export function TrailMap({
       });
     }
 
+    // Incremental live_tracks GeoJSON source (from weekly Garmin sync or browser upload)
+    if (!map.getSource("live-tracks")) {
+      map.addSource("live-tracks", {
+        type: "geojson",
+        data: latestPropsRef.current.liveTracksGeoJson ?? EMPTY_FC,
+      });
+
+      map.addLayer({
+        id: "live-tracks-casing",
+        type: "line",
+        source: "live-tracks",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": "#0f172a",
+          "line-opacity": TRACK_STYLE.defaultCasingOpacity,
+          "line-width": TRACK_CASING_WIDTH,
+        },
+      });
+
+      map.addLayer({
+        id: "live-tracks-line",
+        type: "line",
+        source: "live-tracks",
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": buildColorExpression(),
+          "line-opacity": TRACK_STYLE.defaultOpacity,
+          "line-width": TRACK_LINE_WIDTH,
+        },
+      });
+
+      map.addLayer({
+        id: "live-tracks-selected-casing",
+        type: "line",
+        source: "live-tracks",
+        filter: ["==", ["get", "id"], ""],
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": TRACK_STYLE.selectedCasingColor,
+          "line-opacity": 0.9,
+          "line-width": TRACK_CASING_WIDTH,
+        },
+      });
+
+      map.addLayer({
+        id: "live-tracks-selected",
+        type: "line",
+        source: "live-tracks",
+        filter: ["==", ["get", "id"], ""],
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": TRACK_STYLE.selectedColor,
+          "line-opacity": 1,
+          "line-width": TRACK_LINE_WIDTH,
+        },
+      });
+
+      map.addLayer({
+        id: "live-tracks-hit",
+        type: "line",
+        source: "live-tracks",
+        paint: {
+          "line-color": "#ffffff",
+          "line-opacity": 0,
+          "line-width": 16,
+        },
+      });
+    }
+
     syncFiltersAndOpacity(map);
 
     if (latestPropsRef.current.terrain3d) {
@@ -370,63 +465,65 @@ export function TrailMap({
       ensureOverlaysAndTerrain(map);
     });
 
-    map.on("mouseenter", "tracks-hit", () => {
-      map.getCanvas().style.cursor = "pointer";
-    });
+    for (const hitLayer of ["tracks-hit", "live-tracks-hit"]) {
+      map.on("mouseenter", hitLayer, () => {
+        map.getCanvas().style.cursor = "pointer";
+      });
 
-    map.on("mouseleave", "tracks-hit", () => {
-      map.getCanvas().style.cursor = "";
-    });
+      map.on("mouseleave", hitLayer, () => {
+        map.getCanvas().style.cursor = "";
+      });
 
-    map.on("click", "tracks-hit", (e) => {
-      const feature = e.features?.[0];
-      if (!feature?.properties) return;
+      map.on("click", hitLayer, (e) => {
+        const feature = e.features?.[0];
+        if (!feature?.properties) return;
 
-      const p = feature.properties;
-      const id = String(p.id ?? "");
-      latestPropsRef.current.onSelectActivity(id || null);
+        const p = feature.properties;
+        const id = String(p.id ?? "");
+        latestPropsRef.current.onSelectActivity(id || null);
 
-      const sport = String(p.activityType ?? "other");
-      const color = getSportColor(sport);
-      const name = escapeHtml(String(p.name ?? "Activity"));
-      const date = escapeHtml(formatDate(String(p.startTime ?? "")));
-      const dist = formatDistance(Number(p.distanceM ?? 0));
-      const dur = formatDuration(Number(p.durationS ?? 0));
-      const user = escapeHtml(String(p.user ?? ""));
-      const countryCode = p.country ? String(p.country) : "";
-      const countryBadge = countryCode
-        ? `<span>${countryFlag(countryCode)} ${escapeHtml(formatCountryName(countryCode))}</span>`
-        : "";
-      const elev =
-        p.elevationGainM != null && Number(p.elevationGainM) > 0
-          ? `<span>↑ ${Math.round(Number(p.elevationGainM))} m</span>`
+        const sport = String(p.activityType ?? "other");
+        const color = getSportColor(sport);
+        const name = escapeHtml(String(p.name ?? "Activity"));
+        const date = escapeHtml(formatDate(String(p.startTime ?? "")));
+        const dist = formatDistance(Number(p.distanceM ?? 0));
+        const dur = formatDuration(Number(p.durationS ?? 0));
+        const user = escapeHtml(String(p.user ?? ""));
+        const countryCode = p.country ? String(p.country) : "";
+        const countryBadge = countryCode
+          ? `<span>${countryFlag(countryCode)} ${escapeHtml(formatCountryName(countryCode))}</span>`
           : "";
+        const elev =
+          p.elevationGainM != null && Number(p.elevationGainM) > 0
+            ? `<span>↑ ${Math.round(Number(p.elevationGainM))} m</span>`
+            : "";
 
-      const html = `
-        <div style="min-width:200px;font-family:system-ui,sans-serif;">
-          <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
-            <span style="width:9px;height:9px;border-radius:9999px;background:${color};display:inline-block;"></span>
-            <span style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:#94a3b8;">${escapeHtml(formatSportLabel(sport))}</span>
-            <span style="margin-left:auto;font-size:11px;color:#64748b;">@${user}</span>
+        const html = `
+          <div style="min-width:200px;font-family:system-ui,sans-serif;">
+            <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
+              <span style="width:9px;height:9px;border-radius:9999px;background:${color};display:inline-block;"></span>
+              <span style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:#94a3b8;">${escapeHtml(formatSportLabel(sport))}</span>
+              <span style="margin-left:auto;font-size:11px;color:#64748b;">@${user}</span>
+            </div>
+            <div style="font-weight:600;font-size:14px;color:#f8fafc;margin-bottom:6px;">${name}</div>
+            <div style="display:flex;gap:12px;font-size:12px;color:#cbd5e1;">
+              <span><strong>${dist}</strong></span>
+              <span>${dur}</span>
+              ${elev}
+            </div>
+            <div style="display:flex;justify-content:space-between;font-size:11px;color:#64748b;margin-top:6px;">
+              <span>${date}</span>
+              ${countryBadge}
+            </div>
           </div>
-          <div style="font-weight:600;font-size:14px;color:#f8fafc;margin-bottom:6px;">${name}</div>
-          <div style="display:flex;gap:12px;font-size:12px;color:#cbd5e1;">
-            <span><strong>${dist}</strong></span>
-            <span>${dur}</span>
-            ${elev}
-          </div>
-          <div style="display:flex;justify-content:space-between;font-size:11px;color:#64748b;margin-top:6px;">
-            <span>${date}</span>
-            ${countryBadge}
-          </div>
-        </div>
-      `;
+        `;
 
-      new maplibregl.Popup({ offset: 10 })
-        .setLngLat(e.lngLat)
-        .setHTML(html)
-        .addTo(map);
-    });
+        new maplibregl.Popup({ offset: 10 })
+          .setLngLat(e.lngLat)
+          .setHTML(html)
+          .addTo(map);
+      });
+    }
 
     mapRef.current = map;
 
@@ -443,6 +540,18 @@ export function TrailMap({
     currentStyleRef.current = styleId;
     map.setStyle(getStyleUrl(styleId));
   }, [styleId]);
+
+  // Sync live_tracks GeoJSON data when updated (e.g. after browser upload)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !map.isStyleLoaded()) return;
+    const src = map.getSource("live-tracks") as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (src) {
+      src.setData(liveTracksGeoJson ?? EMPTY_FC);
+    }
+  }, [liveTracksGeoJson]);
 
   // Update filters & selected highlight live
   useEffect(() => {

@@ -1,0 +1,37 @@
+name: Weekly Garmin Connect Sync
+
+on:
+  schedule:
+    # Runs every Sunday at 04:00 UTC
+    - cron: "0 4 * * 0"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: "Number of recent days to check"
+        required: false
+        default: "14"
+      trim_meters:
+        description: "Meters to trim from start and end of each track"
+        required: false
+        default: "150"
+
+jobs:
+  sync:
+    name: Pull recent Garmin tracks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Python dependencies
+        run: pip install garminconnect requests
+      - name: Sync recent activities to otrails-edge
+        env:
+          GARMIN_EMAIL: ${{ secrets.GARMIN_EMAIL }}
+          GARMIN_PASSWORD: ${{ secrets.GARMIN_PASSWORD }}
+          OTRAILS_PAT: ${{ secrets.OTRAILS_PAT }}
+          OTRAILS_URL: ${{ vars.OTRAILS_URL || 'https://otrails-edge.pages.dev' }}
+          SYNC_DAYS: ${{ github.event.inputs.days || '14' }}
+          TRIM_METERS: ${{ github.event.inputs.trim_meters || '150' }}
+        run: python scripts/garmin_sync.py

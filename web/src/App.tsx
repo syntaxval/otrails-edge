@@ -4,10 +4,12 @@ import { AuthScreen, type AuthUser } from "./components/AuthScreen";
 import { MapControls } from "./components/MapControls";
 import { Sidebar } from "./components/Sidebar";
 import { type FlyTarget, TrailMap } from "./components/TrailMap";
+import { UploadTrackModal } from "./components/UploadTrackModal";
 import {
   type ActivitySummary,
   type BasemapStyleId,
   type DatasetSummary,
+  type LiveTracksGeoJson,
   mergeBboxes,
 } from "./types";
 
@@ -28,6 +30,10 @@ export function App() {
     inviteRequired: false,
   });
   const [accountOpen, setAccountOpen] = useState(false);
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [dataVersion, setDataVersion] = useState(0);
+  const [liveTracksGeoJson, setLiveTracksGeoJson] =
+    useState<LiveTracksGeoJson | null>(null);
 
   const [summary, setSummary] = useState<DatasetSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -103,7 +109,7 @@ export function App() {
       });
   }, []);
 
-  // Load summary once auth state is ready
+  // Load summary + live_tracks once auth state is ready
   useEffect(() => {
     if (!auth.checked) return;
     if (auth.mode === "d1" && !auth.user) return;
@@ -119,7 +125,7 @@ export function App() {
       })
       .then((data) => {
         setSummary(data);
-        if (data.bbox) {
+        if (data.bbox && dataVersion === 0) {
           flyTo(data.bbox);
         }
       })
@@ -128,7 +134,18 @@ export function App() {
           err instanceof Error ? err.message : "Failed to load summary"
         );
       });
-  }, [auth.checked, auth.mode, auth.user]);
+
+    if (auth.mode === "d1") {
+      fetch("/api/tracks")
+        .then((res) => (res.ok ? (res.json() as Promise<LiveTracksGeoJson>) : null))
+        .then((fc) => {
+          if (fc) setLiveTracksGeoJson(fc);
+        })
+        .catch(() => {
+          // ignore if live_tracks table not migrated yet
+        });
+    }
+  }, [auth.checked, auth.mode, auth.user, dataVersion]);
 
   const filteredActivities = useMemo(() => {
     if (!summary) return [];
@@ -249,6 +266,7 @@ export function App() {
         key={`${auth.mode}-${auth.user?.id ?? "anon"}`}
         styleId={styleId}
         tilesBaseUrl={tilesBaseUrl}
+        liveTracksGeoJson={liveTracksGeoJson}
         terrain3d={terrain3d}
         selectedSports={selectedSports}
         selectedCountries={selectedCountries}
@@ -277,6 +295,7 @@ export function App() {
         onClearFilters={handleClearFilters}
         currentUser={auth.user}
         onOpenAccount={() => setAccountOpen(true)}
+        onOpenUpload={() => setUploadOpen(true)}
       />
 
       <MapControls
@@ -293,6 +312,18 @@ export function App() {
           user={auth.user}
           onClose={() => setAccountOpen(false)}
           onLogout={handleLogout}
+        />
+      )}
+
+      {uploadOpen && auth.user && (
+        <UploadTrackModal
+          onClose={() => setUploadOpen(false)}
+          onUploaded={(newId, bbox) => {
+            setUploadOpen(false);
+            setSelectedActivityId(newId);
+            setDataVersion((v) => v + 1);
+            flyTo(bbox);
+          }}
         />
       )}
     </div>

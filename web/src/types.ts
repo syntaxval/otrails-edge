@@ -26,6 +26,18 @@ export interface DatasetSummary {
   activities: ActivitySummary[];
 }
 
+export interface LiveTracksGeoJson {
+  type: "FeatureCollection";
+  features: {
+    type: "Feature";
+    properties: Record<string, unknown>;
+    geometry: {
+      type: "LineString" | "MultiLineString";
+      coordinates: number[][] | number[][][];
+    };
+  }[];
+}
+
 export type BasemapStyleId = "positron" | "bright";
 
 export const BASEMAP_STYLES: { id: BasemapStyleId; label: string; url: string }[] = [

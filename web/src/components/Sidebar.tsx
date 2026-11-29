@@ -5,6 +5,7 @@ import {
   ChevronUp,
   ExternalLink,
   Globe,
+  Plus,
   Search,
   User,
   X,
@@ -41,6 +42,7 @@ interface SidebarProps {
   onClearFilters: () => void;
   currentUser: AuthUser | null;
   onOpenAccount: () => void;
+  onOpenUpload: () => void;
 }
 
 export function Sidebar({
@@ -62,6 +64,7 @@ export function Sidebar({
   onClearFilters,
   currentUser,
   onOpenAccount,
+  onOpenUpload,
 }: SidebarProps) {
   const hasFilters =
     selectedSports.length > 0 ||
@@ -158,15 +161,25 @@ export function Sidebar({
           <p className="text-[11px] text-slate-400">Personal Trail Atlas</p>
         </div>
         {currentUser && (
-          <button
-            type="button"
-            onClick={onOpenAccount}
-            title="Account, Password & CLI Tokens"
-            className="inline-flex items-center gap-1 rounded-lg bg-slate-800/90 px-2 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-slate-700"
-          >
-            <User className="h-3 w-3 text-emerald-400" />
-            <span>@{currentUser.username}</span>
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenUpload}
+              title="Add a .gpx or .tcx track"
+              className="inline-flex items-center justify-center rounded-lg bg-emerald-500/20 p-1.5 text-emerald-300 ring-1 ring-emerald-500/40 transition hover:bg-emerald-500/30"
+            >
+              <Plus className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onOpenAccount}
+              title="Account, Password & CLI Tokens"
+              className="inline-flex items-center gap-1 rounded-lg bg-slate-800/90 px-2 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-slate-700"
+            >
+              <User className="h-3 w-3 text-emerald-400" />
+              <span>@{currentUser.username}</span>
+            </button>
+          </div>
         )}
         <button
           type="button"

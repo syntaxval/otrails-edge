@@ -77,9 +77,10 @@ cd web
 npx wrangler login
 npx wrangler pages project create otrails-edge --production-branch main
 
-# Create the D1 SQLite database and apply the schema
+# Create the D1 SQLite database and apply the schemas
 npx wrangler d1 create otrails-edge-db
 npx wrangler d1 execute otrails-edge-db --remote --file=./migrations/0001_init.sql
+npx wrangler d1 execute otrails-edge-db --remote --file=./migrations/0002_live_tracks.sql
 # Add the printed [[d1_databases]] block (with binding = "DB") to web/wrangler.toml
 
 # Optional: require an invite code for sign-ups after the first admin account
@@ -88,6 +89,11 @@ npx wrangler pages secret put INVITE_CODE --project-name otrails-edge
 # Build and deploy
 pnpm deploy
 ```
+
+## Weekly Garmin sync and browser uploads
+
+- In the web app, click the `+` button next to your `@username` to drop a single `.gpx`, `.tcx`, or `.geojson` track directly into your map with privacy trimming.
+- For automatic weekly syncing from Garmin Connect, add three repository secrets in GitHub (`GARMIN_EMAIL`, `GARMIN_PASSWORD`, and `OTRAILS_PAT`). The workflow in `.github/workflows/garmin-sync.yml` runs every Sunday at 04:00 UTC and can also be triggered manually from the Actions tab.
 
 ## License
 
