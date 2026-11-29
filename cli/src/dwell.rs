@@ -4,7 +4,7 @@ use crate::trim::haversine_meters;
 // Tweak stationary/cafe dwell detection thresholds here:
 /// Maximum distance (meters) from cluster centroid to count as staying in one spot.
 /// Smaller = stricter (only very tight stops count).
-pub const DWELL_RADIUS_METERS: f64 = 25.0;
+pub const DWELL_RADIUS_METERS: f64 = 28.0;
 /// Minimum consecutive GPS points inside `DWELL_RADIUS_METERS` before converting to a heatmap.
 /// Higher = stricter (e.g. 120 points ≈ 2+ min at 1s GPS, or ~5-10 min on Garmin Smart Recording).
 pub const DWELL_MIN_POINTS: usize = 120;

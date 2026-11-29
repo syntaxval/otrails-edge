@@ -5,8 +5,10 @@ use std::time::Instant;
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 
+use otrails_edge::auth::{load_config, login_with_pat};
 use otrails_edge::garmin::{ingest_garmin_zip, IngestOptions};
 use otrails_edge::tiles::{bake_tiles, format_bytes, TileFormat};
+use otrails_edge::upload::upload_dataset;
 
 #[derive(Parser)]
 #[command(
@@ -77,6 +79,24 @@ enum Commands {
         /// Output a single tracks.pmtiles file instead of a /tiles/{z}/{x}/{y}.pbf directory
         #[arg(long, default_value_t = false)]
         pmtiles: bool,
+    },
+
+    /// Authenticate this CLI with your otrails-edge Personal Access Token (PAT)
+    Login {
+        /// Base URL of your otrails-edge deployment (e.g. https://otrails-edge.pages.dev)
+        #[arg(long)]
+        url: String,
+
+        /// Personal Access Token generated in the Account modal (pat_...)
+        #[arg(long)]
+        token: String,
+    },
+
+    /// Upload locally baked tiles/ and summary.json to your logged-in otrails-edge account
+    Upload {
+        /// Directory containing summary.json and tiles/ (default: ../web/public/data)
+        #[arg(short, long, default_value = "../web/public/data")]
+        dir: PathBuf,
     },
 }
 
@@ -173,6 +193,25 @@ fn main() -> Result<()> {
                 bake.tile_count,
                 format_bytes(bake.total_bytes),
                 bake.output_path.display(),
+                started.elapsed().as_secs_f64()
+            );
+        }
+        Commands::Login { url, token } => {
+            let (username, path) = login_with_pat(&url, &token)?;
+            println!(
+                "Logged in as @{username} (credentials saved to {})",
+                path.display()
+            );
+        }
+        Commands::Upload { dir } => {
+            let started = Instant::now();
+            let cfg = load_config()?;
+            let report = upload_dataset(&cfg, &dir)?;
+            println!(
+                "Uploaded {} .pbf tiles + summary.json to @{} ({} batches) in {:.2}s",
+                report.tiles_uploaded,
+                report.username,
+                report.batches,
                 started.elapsed().as_secs_f64()
             );
         }
