@@ -122,17 +122,17 @@ export function TrailMap({
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
           "line-color": "#0f172a",
-          "line-opacity": 0.55,
+          "line-opacity": 0.2,
           "line-width": [
             "interpolate",
             ["linear"],
             ["zoom"],
             4,
-            3,
+            2,
             10,
-            5,
+            3.2,
             15,
-            7.5,
+            4.6,
           ],
         },
       });
@@ -145,17 +145,41 @@ export function TrailMap({
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
           "line-color": buildColorExpression(),
+          "line-opacity": 0.52,
+          "line-width": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            4,
+            1.1,
+            10,
+            2.0,
+            15,
+            3.0,
+          ],
+        },
+      });
+
+      map.addLayer({
+        id: "tracks-selected-casing",
+        type: "line",
+        source: "otrails",
+        "source-layer": "tracks",
+        filter: ["==", ["get", "id"], ""],
+        layout: { "line-join": "round", "line-cap": "round" },
+        paint: {
+          "line-color": "#083344",
           "line-opacity": 0.9,
           "line-width": [
             "interpolate",
             ["linear"],
             ["zoom"],
             4,
-            1.6,
+            5.5,
             10,
-            3,
+            8,
             15,
-            4.5,
+            10.5,
           ],
         },
       });
@@ -168,18 +192,18 @@ export function TrailMap({
         filter: ["==", ["get", "id"], ""],
         layout: { "line-join": "round", "line-cap": "round" },
         paint: {
-          "line-color": "#ffffff",
-          "line-opacity": 0.95,
+          "line-color": "#00d4ff",
+          "line-opacity": 1,
           "line-width": [
             "interpolate",
             ["linear"],
             ["zoom"],
             4,
-            4,
+            3.2,
             10,
-            6.5,
+            5,
             15,
-            9,
+            6.5,
           ],
         },
       });
@@ -211,8 +235,22 @@ export function TrailMap({
         map.setFilter(id, filter);
       }
     }
+    const selectedFilter: maplibregl.FilterSpecification = [
+      "==",
+      ["get", "id"],
+      actId ?? "",
+    ];
+    if (map.getLayer("tracks-selected-casing")) {
+      map.setFilter("tracks-selected-casing", selectedFilter);
+    }
     if (map.getLayer("tracks-selected")) {
-      map.setFilter("tracks-selected", ["==", ["get", "id"], actId ?? ""]);
+      map.setFilter("tracks-selected", selectedFilter);
+    }
+    if (map.getLayer("tracks-line")) {
+      map.setPaintProperty("tracks-line", "line-opacity", actId ? 0.3 : 0.52);
+    }
+    if (map.getLayer("tracks-casing")) {
+      map.setPaintProperty("tracks-casing", "line-opacity", actId ? 0.1 : 0.2);
     }
 
     if (t3d) {
@@ -343,12 +381,30 @@ export function TrailMap({
         map.setFilter(id, filter);
       }
     }
+    const selectedFilter: maplibregl.FilterSpecification = [
+      "==",
+      ["get", "id"],
+      selectedActivityId ?? "",
+    ];
+    if (map.getLayer("tracks-selected-casing")) {
+      map.setFilter("tracks-selected-casing", selectedFilter);
+    }
     if (map.getLayer("tracks-selected")) {
-      map.setFilter("tracks-selected", [
-        "==",
-        ["get", "id"],
-        selectedActivityId ?? "",
-      ]);
+      map.setFilter("tracks-selected", selectedFilter);
+    }
+    if (map.getLayer("tracks-line")) {
+      map.setPaintProperty(
+        "tracks-line",
+        "line-opacity",
+        selectedActivityId ? 0.3 : 0.52
+      );
+    }
+    if (map.getLayer("tracks-casing")) {
+      map.setPaintProperty(
+        "tracks-casing",
+        "line-opacity",
+        selectedActivityId ? 0.1 : 0.2
+      );
     }
   }, [selectedSports, selectedCountries, selectedUsers, selectedActivityId]);
 
