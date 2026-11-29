@@ -40,9 +40,11 @@ fn count_pbf_files(dir: &Path) -> Result<(usize, u64)> {
     Ok((count, bytes))
 }
 
-/// Invokes `felt/tippecanoe` to bake a GeoJSON FeatureCollection into MVT vector tiles.
+/// Invokes `felt/tippecanoe` to bake GeoJSON layer(s) into MVT vector tiles.
+/// Always bakes `tracks` from `tracks_geojson`, and optionally bakes a `points` layer for heatmaps.
 pub fn bake_tiles(
-    geojson_path: &Path,
+    tracks_geojson: &Path,
+    points_geojson: Option<&Path>,
     out_dir: &Path,
     format: TileFormat,
     max_zoom: u8,
@@ -67,13 +69,17 @@ pub fn bake_tiles(
     };
 
     cmd.arg("--force")
-        .arg("--layer=tracks")
         .arg("--minimum-zoom=0")
         .arg(format!("--maximum-zoom={max_zoom}"))
         .arg("--drop-densest-as-needed")
         .arg("--extend-zooms-if-still-dropping")
         .arg("--quiet")
-        .arg(geojson_path);
+        .arg("-L")
+        .arg(format!("tracks:{}", tracks_geojson.display()));
+
+    if let Some(pts) = points_geojson {
+        cmd.arg("-L").arg(format!("points:{}", pts.display()));
+    }
 
     let output = cmd.output().context(
         "failed to run `tippecanoe` — install felt/tippecanoe first (e.g. `brew install tippecanoe`)",

@@ -122,7 +122,13 @@ fn main() -> Result<()> {
                 } else {
                     TileFormat::Directory
                 };
-                let bake = bake_tiles(&report.geojson_path, &out, format, max_zoom)?;
+                let bake = bake_tiles(
+                    &report.geojson_path,
+                    Some(&report.points_geojson_path),
+                    &out,
+                    format,
+                    max_zoom,
+                )?;
                 match bake.format {
                     TileFormat::Directory => {
                         println!(
@@ -145,6 +151,7 @@ fn main() -> Result<()> {
 
                 if !keep_geojson {
                     let _ = fs::remove_file(&report.geojson_path);
+                    let _ = fs::remove_file(&report.points_geojson_path);
                 }
             }
         }
@@ -160,7 +167,7 @@ fn main() -> Result<()> {
             } else {
                 TileFormat::Directory
             };
-            let bake = bake_tiles(&input, &out, format, max_zoom)?;
+            let bake = bake_tiles(&input, None, &out, format, max_zoom)?;
             println!(
                 "Baked {} tile(s) ({}) into {} in {:.2}s",
                 bake.tile_count,

@@ -13,7 +13,8 @@ use zip::ZipArchive;
 use crate::fit::{parse_fit_bytes, ParsedFitTrack};
 use crate::models::{
     compute_bbox, merge_bboxes, ActivityProperties, ActivitySummary, DatasetSummary,
-    GeoJsonFeature, GeoJsonFeatureCollection, GeoJsonLineString,
+    GeoJsonFeature, GeoJsonFeatureCollection, GeoJsonLineString, GeoJsonPoint,
+    GeoJsonPointCollection, GeoJsonPointFeature, PointProperties,
 };
 use crate::trim::{track_distance_meters, trim_track};
 
@@ -73,6 +74,7 @@ pub struct IngestReport {
     pub tracks_skipped_short: usize,
     pub total_distance_m: f64,
     pub geojson_path: std::path::PathBuf,
+    pub points_geojson_path: std::path::PathBuf,
     pub summary_path: std::path::PathBuf,
 }
 
@@ -162,6 +164,7 @@ pub fn ingest_garmin_zip(opts: &IngestOptions<'_>) -> Result<IngestReport> {
         .context("failed to load embedded country boundaries")?;
 
     let mut features: Vec<GeoJsonFeature> = Vec::new();
+    let mut point_features: Vec<GeoJsonPointFeature> = Vec::new();
     let mut activity_summaries: Vec<ActivitySummary> = Vec::new();
     let mut tracks_skipped_short = 0usize;
     let mut total_distance_m = 0.0_f64;
@@ -230,6 +233,28 @@ pub fn ingest_garmin_zip(opts: &IngestOptions<'_>) -> Result<IngestReport> {
 
         let coords: Vec<[f64; 2]> = trimmed.iter().map(|p| [p.lon, p.lat]).collect();
 
+        // Sample points for the GPU heatmap layer (keep higher density for court sports, stride long walks)
+        let stride = if activity_type.contains("tennis") {
+            1
+        } else {
+            (trimmed.len() / 500).max(1)
+        };
+        for p in trimmed.iter().step_by(stride) {
+            point_features.push(GeoJsonPointFeature {
+                kind: "Feature",
+                properties: PointProperties {
+                    id: id.clone(),
+                    user: opts.user.to_string(),
+                    activity_type: activity_type.clone(),
+                    country: country.clone(),
+                },
+                geometry: GeoJsonPoint {
+                    kind: "Point",
+                    coordinates: [p.lon, p.lat],
+                },
+            });
+        }
+
         features.push(GeoJsonFeature {
             kind: "Feature",
             properties: ActivityProperties {
@@ -274,11 +299,16 @@ pub fn ingest_garmin_zip(opts: &IngestOptions<'_>) -> Result<IngestReport> {
         .with_context(|| format!("failed to create output dir {}", opts.out_dir.display()))?;
 
     let geojson_path = opts.out_dir.join("tracks.geojson");
+    let points_geojson_path = opts.out_dir.join("points.geojson");
     let summary_path = opts.out_dir.join("summary.json");
 
     let collection = GeoJsonFeatureCollection {
         kind: "FeatureCollection",
         features,
+    };
+    let points_collection = GeoJsonPointCollection {
+        kind: "FeatureCollection",
+        features: point_features,
     };
     let summary = DatasetSummary {
         generated_at: Utc::now().to_rfc3339(),
@@ -293,6 +323,7 @@ pub fn ingest_garmin_zip(opts: &IngestOptions<'_>) -> Result<IngestReport> {
     };
 
     fs::write(&geojson_path, serde_json::to_vec(&collection)?)?;
+    fs::write(&points_geojson_path, serde_json::to_vec(&points_collection)?)?;
     fs::write(&summary_path, serde_json::to_vec_pretty(&summary)?)?;
 
     Ok(IngestReport {
@@ -302,6 +333,7 @@ pub fn ingest_garmin_zip(opts: &IngestOptions<'_>) -> Result<IngestReport> {
         tracks_skipped_short,
         total_distance_m,
         geojson_path,
+        points_geojson_path,
         summary_path,
     })
 }

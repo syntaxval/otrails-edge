@@ -76,6 +76,37 @@ pub struct GeoJsonLineString {
     pub coordinates: Vec<[f64; 2]>,
 }
 
+#[derive(Debug, Serialize)]
+pub struct GeoJsonPointCollection {
+    #[serde(rename = "type")]
+    pub kind: &'static str,
+    pub features: Vec<GeoJsonPointFeature>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GeoJsonPointFeature {
+    #[serde(rename = "type")]
+    pub kind: &'static str,
+    pub properties: PointProperties,
+    pub geometry: GeoJsonPoint,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PointProperties {
+    pub id: String,
+    pub user: String,
+    pub activity_type: String,
+    pub country: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct GeoJsonPoint {
+    #[serde(rename = "type")]
+    pub kind: &'static str,
+    pub coordinates: [f64; 2],
+}
+
 pub fn compute_bbox(points: &[TrackPoint]) -> Option<[f64; 4]> {
     let first = points.first()?;
     let mut min_lon = first.lon;

@@ -1,9 +1,11 @@
-import { Crosshair, Layers, Mountain } from "lucide-react";
+import { Crosshair, Flame, Layers, Mountain } from "lucide-react";
 import { BASEMAP_STYLES, type BasemapStyleId } from "../types";
 
 interface MapControlsProps {
   styleId: BasemapStyleId;
   onChangeStyle: (id: BasemapStyleId) => void;
+  heatmapMode: boolean;
+  onToggleHeatmap: () => void;
   terrain3d: boolean;
   onToggleTerrain: () => void;
   showRecenter: boolean;
@@ -13,6 +15,8 @@ interface MapControlsProps {
 export function MapControls({
   styleId,
   onChangeStyle,
+  heatmapMode,
+  onToggleHeatmap,
   terrain3d,
   onToggleTerrain,
   showRecenter,
@@ -37,6 +41,20 @@ export function MapControls({
           </button>
         ))}
       </div>
+
+      <button
+        type="button"
+        onClick={onToggleHeatmap}
+        title="Toggle Heatmap view"
+        className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium shadow-xl backdrop-blur-md transition ${
+          heatmapMode
+            ? "border-orange-500/50 bg-orange-500/20 text-orange-200"
+            : "border-slate-700/60 bg-slate-900/90 text-slate-300 hover:bg-slate-800 hover:text-white"
+        }`}
+      >
+        <Flame className="h-3.5 w-3.5" />
+        Heat
+      </button>
 
       <button
         type="button"
