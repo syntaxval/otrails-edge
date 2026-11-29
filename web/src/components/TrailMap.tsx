@@ -21,6 +21,7 @@ export interface FlyTarget {
 
 interface TrailMapProps {
   styleId: BasemapStyleId;
+  tilesBaseUrl: string;
   terrain3d: boolean;
   selectedSports: string[];
   selectedCountries: string[];
@@ -119,6 +120,7 @@ function getStyleUrl(styleId: BasemapStyleId): string {
 
 export function TrailMap({
   styleId,
+  tilesBaseUrl,
   terrain3d,
   selectedSports,
   selectedCountries,
@@ -131,6 +133,7 @@ export function TrailMap({
   const mapRef = useRef<maplibregl.Map | null>(null);
   const currentStyleRef = useRef<BasemapStyleId>(styleId);
   const latestPropsRef = useRef({
+    tilesBaseUrl,
     terrain3d,
     selectedSports,
     selectedCountries,
@@ -139,6 +142,7 @@ export function TrailMap({
     onSelectActivity,
   });
   latestPropsRef.current = {
+    tilesBaseUrl,
     terrain3d,
     selectedSports,
     selectedCountries,
@@ -199,7 +203,7 @@ export function TrailMap({
     if (!map.getSource("otrails")) {
       map.addSource("otrails", {
         type: "vector",
-        tiles: [`${window.location.origin}/data/tiles/{z}/{x}/{y}.pbf`],
+        tiles: [`${window.location.origin}${latestPropsRef.current.tilesBaseUrl}/{z}/{x}/{y}.pbf`],
         minzoom: 0,
         maxzoom: 14,
       });

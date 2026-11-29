@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AccountModal } from "./components/AccountModal";
+import { AuthScreen, type AuthUser } from "./components/AuthScreen";
 import { MapControls } from "./components/MapControls";
 import { Sidebar } from "./components/Sidebar";
 import { type FlyTarget, TrailMap } from "./components/TrailMap";
@@ -9,7 +11,24 @@ import {
   mergeBboxes,
 } from "./types";
 
+interface AuthState {
+  checked: boolean;
+  mode: "static" | "d1";
+  user: AuthUser | null;
+  hasUsers: boolean;
+  inviteRequired: boolean;
+}
+
 export function App() {
+  const [auth, setAuth] = useState<AuthState>({
+    checked: false,
+    mode: "static",
+    user: null,
+    hasUsers: false,
+    inviteRequired: false,
+  });
+  const [accountOpen, setAccountOpen] = useState(false);
+
   const [summary, setSummary] = useState<DatasetSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(() =>
@@ -34,8 +53,66 @@ export function App() {
     setFlyTarget({ bbox, nonce: nonceRef.current });
   }
 
+  // Detect D1 multi-user mode vs local/static mode
   useEffect(() => {
-    fetch("/data/summary.json")
+    fetch("/api/auth/me")
+      .then(async (res) => {
+        if (!res.ok) {
+          setAuth({
+            checked: true,
+            mode: "static",
+            user: null,
+            hasUsers: false,
+            inviteRequired: false,
+          });
+          return;
+        }
+        const ct = res.headers.get("content-type") ?? "";
+        if (!ct.includes("application/json")) {
+          setAuth({
+            checked: true,
+            mode: "static",
+            user: null,
+            hasUsers: false,
+            inviteRequired: false,
+          });
+          return;
+        }
+        const data = (await res.json()) as {
+          mode?: "static" | "d1";
+          user?: AuthUser | null;
+          hasUsers?: boolean;
+          inviteRequired?: boolean;
+        };
+        setAuth({
+          checked: true,
+          mode: data.mode ?? "static",
+          user: data.user ?? null,
+          hasUsers: Boolean(data.hasUsers),
+          inviteRequired: Boolean(data.inviteRequired),
+        });
+      })
+      .catch(() => {
+        setAuth({
+          checked: true,
+          mode: "static",
+          user: null,
+          hasUsers: false,
+          inviteRequired: false,
+        });
+      });
+  }, []);
+
+  // Load summary once auth state is ready
+  useEffect(() => {
+    if (!auth.checked) return;
+    if (auth.mode === "d1" && !auth.user) return;
+
+    const summaryUrl =
+      auth.mode === "d1" ? "/api/summary" : "/data/summary.json";
+
+    setError(null);
+    fetch(summaryUrl)
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json() as Promise<DatasetSummary>;
@@ -48,10 +125,10 @@ export function App() {
       })
       .catch((err: unknown) => {
         setError(
-          err instanceof Error ? err.message : "Failed to load summary.json"
+          err instanceof Error ? err.message : "Failed to load summary"
         );
       });
-  }, []);
+  }, [auth.checked, auth.mode, auth.user]);
 
   const filteredActivities = useMemo(() => {
     if (!summary) return [];
@@ -86,6 +163,26 @@ export function App() {
         : null,
     [summary, selectedActivityId]
   );
+
+  if (!auth.checked) {
+    return (
+      <div className="grid h-full place-items-center bg-slate-950 text-xs text-slate-400">
+        Loading otrails-edge…
+      </div>
+    );
+  }
+
+  if (auth.mode === "d1" && !auth.user) {
+    return (
+      <AuthScreen
+        hasUsers={auth.hasUsers}
+        inviteRequired={auth.inviteRequired}
+        onAuthenticated={(user) =>
+          setAuth((prev) => ({ ...prev, user, hasUsers: true }))
+        }
+      />
+    );
+  }
 
   function toggleItem(list: string[], value: string): string[] {
     return list.includes(value)
@@ -136,10 +233,22 @@ export function App() {
     flyTo(summary?.bbox ?? null);
   }
 
+  async function handleLogout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setAccountOpen(false);
+    setSummary(null);
+    setSelectedActivityId(null);
+    setAuth((prev) => ({ ...prev, user: null }));
+  }
+
+  const tilesBaseUrl = auth.mode === "d1" ? "/api/tiles" : "/data/tiles";
+
   return (
     <div className="relative h-full w-full">
       <TrailMap
+        key={`${auth.mode}-${auth.user?.id ?? "anon"}`}
         styleId={styleId}
+        tilesBaseUrl={tilesBaseUrl}
         terrain3d={terrain3d}
         selectedSports={selectedSports}
         selectedCountries={selectedCountries}
@@ -166,6 +275,8 @@ export function App() {
         selectedActivityId={selectedActivityId}
         onSelectActivity={handleSelectActivity}
         onClearFilters={handleClearFilters}
+        currentUser={auth.user}
+        onOpenAccount={() => setAccountOpen(true)}
       />
 
       <MapControls
@@ -176,6 +287,14 @@ export function App() {
         showRecenter={selectedActivity !== null}
         onRecenter={handleRecenter}
       />
+
+      {accountOpen && auth.user && (
+        <AccountModal
+          user={auth.user}
+          onClose={() => setAccountOpen(false)}
+          onLogout={handleLogout}
+        />
+      )}
     </div>
   );
 }

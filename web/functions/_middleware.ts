@@ -1,28 +1,23 @@
 /**
- * Cloudflare Pages Edge Middleware — Password Gate
+ * Cloudflare Pages Edge Middleware
  *
- * Runs at Cloudflare's edge BEFORE any static file (HTML, JS, /data/summary.json,
- * or /data/tiles/{z}/{x}/{y}.pbf) is served.
- *
- * - Set `SITE_PASSWORD` as an encrypted secret in Cloudflare Pages to enable auth.
- * - If `SITE_PASSWORD` is unset (e.g. public demo mode), requests pass straight through.
+ * Supports two modes seamlessly:
+ * 1. Multi-user D1 mode (when `env.DB` is bound):
+ *    - Allows the React app shell & `/api/auth/*` to render our Sign In / Sign Up UI.
+ *    - Strictly protects `/data/*` (legacy static tiles) with D1 session auth.
+ *    - `/api/summary`, `/api/tiles/*`, `/api/pats`, `/api/upload` each enforce D1 auth.
+ * 2. Single-password fallback mode (when `env.DB` is NOT bound, `SITE_PASSWORD` is set):
+ *    - Protects the entire site with an edge HMAC-SHA256 cookie gate.
  */
 
-interface Env {
-  SITE_PASSWORD?: string;
-}
-
-interface PagesContext {
-  request: Request;
-  env: Env;
-  next: () => Promise<Response>;
-}
+import { getSessionUser, type PagesContext } from "./_lib/auth";
+import { timingSafeEqual } from "./_lib/crypto";
 
 const COOKIE_NAME = "otrails_session";
 const SESSION_PAYLOAD = "otrails-edge-authenticated-v1";
-const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 14; // 14 days
+const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 14;
 
-async function signSession(secret: string): Promise<string> {
+async function signLegacySession(secret: string): Promise<string> {
   const enc = new TextEncoder();
   const key = await crypto.subtle.importKey(
     "raw",
@@ -37,15 +32,6 @@ async function signSession(secret: string): Promise<string> {
     .join("");
 }
 
-function timingSafeEqual(a: string, b: string): boolean {
-  if (a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) {
-    diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  }
-  return diff === 0;
-}
-
 function getCookie(request: Request, name: string): string | null {
   const header = request.headers.get("Cookie");
   if (!header) return null;
@@ -56,10 +42,8 @@ function getCookie(request: Request, name: string): string | null {
   return null;
 }
 
-function loginPageHtml(errorMessage?: string): string {
-  const errorBlock = errorMessage
-    ? `<p class="err">${errorMessage}</p>`
-    : "";
+function legacyLoginPageHtml(errorMessage?: string): string {
+  const errorBlock = errorMessage ? `<p class="err">${errorMessage}</p>` : "";
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -102,29 +86,43 @@ function loginPageHtml(errorMessage?: string): string {
 }
 
 export async function onRequest(context: PagesContext): Promise<Response> {
+  const url = new URL(context.request.url);
+  const path = url.pathname;
+
+  // Mode 1: Multi-user D1 mode
+  if (context.env.DB) {
+    // Block any legacy static /data/* files unless authenticated
+    if (path.startsWith("/data/")) {
+      const user = await getSessionUser(context.env.DB, context.request);
+      if (!user) {
+        return new Response("Unauthorized", {
+          status: 401,
+          headers: { "Cache-Control": "no-store" },
+        });
+      }
+    }
+    return context.next();
+  }
+
+  // Mode 2: Legacy single SITE_PASSWORD mode
   const secret = context.env.SITE_PASSWORD?.trim();
-  // If no SITE_PASSWORD is configured, serve openly (useful for public demo builds)
   if (!secret) {
     return context.next();
   }
 
-  const url = new URL(context.request.url);
-  const path = url.pathname;
   const isHttps = url.protocol === "https:";
   const cookieAttrs = `HttpOnly; SameSite=Lax; Path=/; Max-Age=${COOKIE_MAX_AGE_SECONDS}${isHttps ? "; Secure" : ""}`;
 
-  // Allow logo on the login screen
   if (path === "/otrails.svg") {
     return context.next();
   }
 
-  // Handle login POST
   if (path === "/api/login" && context.request.method === "POST") {
     const form = await context.request.formData();
     const submitted = String(form.get("password") ?? "");
 
     if (timingSafeEqual(submitted, secret)) {
-      const token = await signSession(secret);
+      const token = await signLegacySession(secret);
       return new Response(null, {
         status: 302,
         headers: {
@@ -134,16 +132,18 @@ export async function onRequest(context: PagesContext): Promise<Response> {
       });
     }
 
-    return new Response(loginPageHtml("Incorrect password. Please try again."), {
-      status: 401,
-      headers: {
-        "Content-Type": "text/html; charset=utf-8",
-        "Cache-Control": "no-store",
-      },
-    });
+    return new Response(
+      legacyLoginPageHtml("Incorrect password. Please try again."),
+      {
+        status: 401,
+        headers: {
+          "Content-Type": "text/html; charset=utf-8",
+          "Cache-Control": "no-store",
+        },
+      }
+    );
   }
 
-  // Handle logout POST
   if (path === "/api/logout" && context.request.method === "POST") {
     return new Response(null, {
       status: 302,
@@ -154,15 +154,13 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     });
   }
 
-  // Verify signed session cookie on every other request (including /data/tiles/* & /data/summary.json)
-  const expectedToken = await signSession(secret);
+  const expectedToken = await signLegacySession(secret);
   const cookieToken = getCookie(context.request, COOKIE_NAME);
 
   if (cookieToken && timingSafeEqual(cookieToken, expectedToken)) {
     return context.next();
   }
 
-  // Block direct data/tile/API scraping with 401
   if (path.startsWith("/data/") || path.startsWith("/api/")) {
     return new Response("Unauthorized", {
       status: 401,
@@ -170,8 +168,7 @@ export async function onRequest(context: PagesContext): Promise<Response> {
     });
   }
 
-  // Show login page for browser navigation
-  return new Response(loginPageHtml(), {
+  return new Response(legacyLoginPageHtml(), {
     status: 401,
     headers: {
       "Content-Type": "text/html; charset=utf-8",

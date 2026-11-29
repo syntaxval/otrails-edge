@@ -6,8 +6,10 @@ import {
   ExternalLink,
   Globe,
   Search,
+  User,
   X,
 } from "lucide-react";
+import type { AuthUser } from "./AuthScreen";
 import {
   type ActivitySummary,
   type DatasetSummary,
@@ -37,6 +39,8 @@ interface SidebarProps {
   selectedActivityId: string | null;
   onSelectActivity: (activity: ActivitySummary) => void;
   onClearFilters: () => void;
+  currentUser: AuthUser | null;
+  onOpenAccount: () => void;
 }
 
 export function Sidebar({
@@ -56,6 +60,8 @@ export function Sidebar({
   selectedActivityId,
   onSelectActivity,
   onClearFilters,
+  currentUser,
+  onOpenAccount,
 }: SidebarProps) {
   const hasFilters =
     selectedSports.length > 0 ||
@@ -151,6 +157,17 @@ export function Sidebar({
           </h1>
           <p className="text-[11px] text-slate-400">Personal Trail Atlas</p>
         </div>
+        {currentUser && (
+          <button
+            type="button"
+            onClick={onOpenAccount}
+            title="Account, Password & CLI Tokens"
+            className="inline-flex items-center gap-1 rounded-lg bg-slate-800/90 px-2 py-1 text-[11px] font-medium text-slate-200 transition hover:bg-slate-700"
+          >
+            <User className="h-3 w-3 text-emerald-400" />
+            <span>@{currentUser.username}</span>
+          </button>
+        )}
         <button
           type="button"
           onClick={onToggleOpen}
