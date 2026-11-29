@@ -50,7 +50,7 @@ pub fn load_config() -> Result<CliConfig> {
     let path = config_path()?;
     let bytes = fs::read(&path).with_context(|| {
         format!(
-            "not logged in (could not read {}) — run `otrails-edge login` first",
+            "not authenticated (could not read {}) — run `otrails-edge auth` first",
             path.display()
         )
     })?;

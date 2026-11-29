@@ -185,7 +185,7 @@ export function AccountModal({ user, onClose, onLogout }: AccountModalProps) {
                 <div className="mb-1.5 font-medium text-emerald-300">
                   Copy your PAT now (shown only once), then run{" "}
                   <code className="rounded bg-slate-950 px-1.5 py-0.5 font-mono text-emerald-200">
-                    otrails-edge login
+                    otrails-edge auth
                   </code>
                   :
                 </div>

@@ -24,7 +24,7 @@ struct Cli {
 #[derive(Subcommand)]
 enum Commands {
     /// Authenticate this CLI with your Personal Access Token (prompts privately by default)
-    Login {
+    Auth {
         /// Base URL of your otrails-edge deployment
         #[arg(long, default_value = DEFAULT_SERVER_URL)]
         url: String,
@@ -208,14 +208,14 @@ fn main() -> Result<()> {
     let cli = Cli::parse();
 
     match cli.command {
-        Commands::Login { url, token } => {
+        Commands::Auth { url, token } => {
             let pat = match token {
                 Some(t) => t,
                 None => rpassword::prompt_password("Personal Access Token (hidden): ")?,
             };
             let (username, path) = login_with_pat(&url, &pat)?;
             println!(
-                "Logged in as @{username} at {url} (saved to {})",
+                "Authenticated as @{username} at {url} (saved to {})",
                 path.display()
             );
         }
@@ -269,7 +269,7 @@ fn main() -> Result<()> {
                 None => match load_config().ok().and_then(|c| c.username) {
                     Some(u) => u,
                     None => bail!(
-                        "missing --user (either pass `--user <name>` or run `otrails-edge login` first)"
+                        "missing --user (either pass `--user <name>` or run `otrails-edge auth` first)"
                     ),
                 },
             };

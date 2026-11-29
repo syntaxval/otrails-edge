@@ -1,3 +1,8 @@
 name = "otrails-edge"
 pages_build_output_dir = "dist"
 compatibility_date = "2025-05-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "otrails-edge-db"
+database_id = "b9c7dfa3-d62a-49b5-9bac-3cded654b5f9"

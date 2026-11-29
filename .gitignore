@@ -12,6 +12,7 @@ node_modules/
 
 # Personal GPS data & generated tiles (NEVER commit to public repo)
 /web/public/data/
+/baked-data/
 *.zip
 *.fit
 *.gpx

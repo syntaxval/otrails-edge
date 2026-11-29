@@ -364,20 +364,20 @@ mod tests {
     fn parses_garmin_summary_and_converts_units() {
         let sample = br#"[{
             "summarizedActivitiesExport": [{
-                "activityId": 23191898678,
-                "name": "Potsdam Tennis",
-                "activityType": "tennis_v2",
+                "activityId": 123456789,
+                "name": "Morning Park Run",
+                "activityType": "running",
                 "distance": 158740.0,
                 "duration": 2598402.0,
                 "elevationGain": 4200.0,
-                "beginTimestamp": 1781030082000
+                "beginTimestamp": 1700000000000
             }]
         }]"#;
 
         let acts = parse_summarized_activities_json(sample).unwrap();
         assert_eq!(acts.len(), 1);
         let a = &acts[0];
-        assert_eq!(a.activity_id, 23191898678);
+        assert_eq!(a.activity_id, 123456789);
         assert!((a.distance_meters().unwrap() - 1587.4).abs() < 1e-6);
         assert!((a.duration_seconds().unwrap() - 2598.402).abs() < 1e-6);
         assert!((a.elevation_gain_meters().unwrap() - 42.0).abs() < 1e-6);

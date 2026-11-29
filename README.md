@@ -33,11 +33,11 @@ cargo install --path cli
 
 ## CLI Workflow
 
-### 1. Log in once (PAT is hidden from terminal history)
+### 1. Authenticate once (PAT is hidden from terminal history)
 Generate a Personal Access Token in the web app (`@username` → **Generate PAT**), then run:
 
 ```bash
-otrails-edge login
+otrails-edge auth
 # Personal Access Token (hidden): ********
 ```
 
