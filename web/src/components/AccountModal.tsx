@@ -108,13 +108,9 @@ export function AccountModal({ user, onClose, onLogout }: AccountModalProps) {
     setResetStatus({ ok: `Password reset for @${data.resetUser}.` });
   }
 
-  const loginCmd = newToken
-    ? `otrails-edge login --url ${window.location.origin} --token ${newToken}`
-    : "";
-
-  async function copyCommand() {
-    if (!loginCmd) return;
-    await navigator.clipboard.writeText(loginCmd);
+  async function copyToken() {
+    if (!newToken) return;
+    await navigator.clipboard.writeText(newToken);
     setCopied(true);
     setTimeout(() => setCopied(false), 2000);
   }
@@ -187,15 +183,19 @@ export function AccountModal({ user, onClose, onLogout }: AccountModalProps) {
             {newToken && (
               <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/30 p-3 text-xs">
                 <div className="mb-1.5 font-medium text-emerald-300">
-                  Copy now — this token is shown only once:
+                  Copy your PAT now (shown only once), then run{" "}
+                  <code className="rounded bg-slate-950 px-1.5 py-0.5 font-mono text-emerald-200">
+                    otrails-edge login
+                  </code>
+                  :
                 </div>
                 <div className="flex items-center gap-2">
                   <code className="flex-1 overflow-x-auto rounded-lg bg-slate-950 px-2.5 py-1.5 font-mono text-[11px] text-slate-200">
-                    {loginCmd}
+                    {newToken}
                   </code>
                   <button
                     type="button"
-                    onClick={copyCommand}
+                    onClick={copyToken}
                     className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-700"
                   >
                     {copied ? (
@@ -203,7 +203,7 @@ export function AccountModal({ user, onClose, onLogout }: AccountModalProps) {
                     ) : (
                       <Copy className="h-3.5 w-3.5" />
                     )}
-                    {copied ? "Copied" : "Copy"}
+                    {copied ? "Copied" : "Copy PAT"}
                   </button>
                 </div>
               </div>

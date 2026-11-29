@@ -5,10 +5,14 @@ use anyhow::{bail, Context, Result};
 use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
 
+pub const DEFAULT_SERVER_URL: &str = "https://otrails-edge.pages.dev";
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CliConfig {
     pub url: String,
     pub token: String,
+    #[serde(default)]
+    pub username: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -46,7 +50,7 @@ pub fn load_config() -> Result<CliConfig> {
     let path = config_path()?;
     let bytes = fs::read(&path).with_context(|| {
         format!(
-            "not logged in (could not read {}) — run `otrails-edge login --url <URL> --token <PAT>` first",
+            "not logged in (could not read {}) — run `otrails-edge login` first",
             path.display()
         )
     })?;
@@ -57,6 +61,11 @@ pub fn load_config() -> Result<CliConfig> {
 /// Verifies a PAT against `<url>/api/auth/me` and saves credentials locally.
 pub fn login_with_pat(raw_url: &str, token: &str) -> Result<(String, PathBuf)> {
     let url = raw_url.trim_end_matches('/').to_string();
+    let token = token.trim();
+    if token.is_empty() {
+        bail!("token cannot be empty");
+    }
+
     let client = Client::new();
     let res = client
         .get(format!("{url}/api/auth/me"))
@@ -76,6 +85,7 @@ pub fn login_with_pat(raw_url: &str, token: &str) -> Result<(String, PathBuf)> {
     let path = save_config(&CliConfig {
         url,
         token: token.to_string(),
+        username: Some(user.username.clone()),
     })?;
 
     Ok((user.username, path))

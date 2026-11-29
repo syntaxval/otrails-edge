@@ -91,7 +91,7 @@ export function AuthScreen({
               maxLength={24}
               value={username}
               onChange={(e) => setUsername(e.target.value)}
-              placeholder="igor"
+              placeholder="your-username"
               className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-sm text-slate-100 placeholder-slate-600 focus:border-emerald-500 focus:outline-none"
             />
           </div>
