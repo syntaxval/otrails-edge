@@ -28,6 +28,8 @@ tracks.geojson
 .dev.vars
 
 # OS & editor files
+__pycache__/
+*.pyc
 .DS_Store
 .vscode/*
 !.vscode/extensions.json
