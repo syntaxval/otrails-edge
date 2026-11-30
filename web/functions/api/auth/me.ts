@@ -11,7 +11,17 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
   }
 
   const user = await getAuthenticatedUser(db, context.request);
-  const inviteRequired = Boolean(context.env.INVITE_CODE?.trim());
+  let hasInvitesTableRows = false;
+  try {
+    const invRow = await db
+      .prepare("SELECT COUNT(*) AS cnt FROM invites")
+      .first<{ cnt: number }>();
+    hasInvitesTableRows = (invRow?.cnt ?? 0) > 0;
+  } catch {
+    // 0003_invites migration not applied yet
+  }
+  const inviteRequired =
+    Boolean(context.env.INVITE_CODE?.trim()) || hasInvitesTableRows;
   const countRow = await db
     .prepare("SELECT COUNT(*) AS cnt FROM users")
     .first<{ cnt: number }>();

@@ -43,9 +43,22 @@ export function App() {
   const [staticHasLocalData, setStaticHasLocalData] = useState<boolean | null>(
     null
   );
-  const [anonView, setAnonView] = useState<AnonView>("showcase");
+  const [urlInviteCode] = useState<string>(() => {
+    if (typeof window === "undefined") return "";
+    return new URLSearchParams(window.location.search).get("invite")?.trim() ?? "";
+  });
+  const [anonView, setAnonView] = useState<AnonView>(() =>
+    typeof window !== "undefined" &&
+    new URLSearchParams(window.location.search).has("invite")
+      ? "auth"
+      : "showcase"
+  );
   const [authInitialMode, setAuthInitialMode] = useState<"login" | "signup">(
-    "login"
+    () =>
+      typeof window !== "undefined" &&
+      new URLSearchParams(window.location.search).has("invite")
+        ? "signup"
+        : "login"
   );
 
   const [accountOpen, setAccountOpen] = useState(false);
@@ -297,8 +310,12 @@ export function App() {
         hasUsers={auth.mode === "d1" ? auth.hasUsers : true}
         inviteRequired={auth.inviteRequired}
         initialMode={authInitialMode}
+        initialInviteCode={urlInviteCode}
         onBack={() => setAnonView("showcase")}
         onAuthenticated={(user) => {
+          if (window.location.search.includes("invite=")) {
+            window.history.replaceState({}, "", window.location.pathname);
+          }
           setAnonView("showcase");
           setAuth((prev) => ({ ...prev, user, hasUsers: true }));
         }}

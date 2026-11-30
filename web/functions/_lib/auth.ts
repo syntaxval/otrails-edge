@@ -4,7 +4,10 @@ export interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
   first<T = Record<string, unknown>>(): Promise<T | null>;
   all<T = Record<string, unknown>>(): Promise<{ results: T[] }>;
-  run(): Promise<{ success: boolean; meta?: { last_row_id?: number } }>;
+  run(): Promise<{
+    success: boolean;
+    meta?: { last_row_id?: number; changes?: number };
+  }>;
 }
 
 export interface D1Database {
@@ -16,6 +19,9 @@ export interface Env {
   DB?: D1Database;
   SITE_PASSWORD?: string;
   INVITE_CODE?: string;
+  RESEND_API_KEY?: string;
+  NOTIFY_EMAIL?: string;
+  NOTIFY_FROM?: string;
 }
 
 export interface PagesContext {
@@ -161,4 +167,47 @@ export async function getAuthenticatedUser(
   const patUser = await getPatUser(db, request);
   if (patUser) return patUser;
   return getSessionUser(db, request);
+}
+
+const INVITE_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+
+/** Generates a human-friendly invite code such as OTR-7K4M-9P2X. */
+export function generateInviteCode(): string {
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  let chars = "";
+  for (let i = 0; i < bytes.length; i++) {
+    chars += INVITE_ALPHABET[bytes[i] % INVITE_ALPHABET.length];
+  }
+  return `OTR-${chars.slice(0, 4)}-${chars.slice(4, 8)}`;
+}
+
+export async function getAppSetting(
+  db: D1Database,
+  key: string
+): Promise<string | null> {
+  try {
+    const row = await db
+      .prepare("SELECT value FROM app_settings WHERE key = ?")
+      .bind(key)
+      .first<{ value: string }>();
+    return row?.value ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function setAppSetting(
+  db: D1Database,
+  key: string,
+  value: string
+): Promise<void> {
+  await db
+    .prepare(
+      `INSERT INTO app_settings (key, value, updated_at)
+       VALUES (?, ?, datetime('now'))
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = datetime('now')`
+    )
+    .bind(key, value)
+    .run();
 }

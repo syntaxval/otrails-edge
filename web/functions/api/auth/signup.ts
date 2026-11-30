@@ -38,25 +38,87 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     );
   }
 
-  // First user ever becomes admin; subsequent signups check optional INVITE_CODE if set
-  const countRow = await db
-    .prepare("SELECT COUNT(*) AS cnt FROM users")
-    .first<{ cnt: number }>();
-  const isFirstUser = (countRow?.cnt ?? 0) === 0;
-
-  const requiredInvite = context.env.INVITE_CODE?.trim();
-  if (!isFirstUser && requiredInvite) {
-    if (!timingSafeEqual(inviteCode, requiredInvite)) {
-      return jsonResponse({ error: "Invalid invite code" }, 403);
-    }
-  }
-
   const existing = await db
     .prepare("SELECT id FROM users WHERE username = ?")
     .bind(username)
     .first<{ id: number }>();
   if (existing) {
     return jsonResponse({ error: "Username is already taken" }, 409);
+  }
+
+  // First user ever becomes admin; subsequent signups validate D1 invites or INVITE_CODE
+  const countRow = await db
+    .prepare("SELECT COUNT(*) AS cnt FROM users")
+    .first<{ cnt: number }>();
+  const isFirstUser = (countRow?.cnt ?? 0) === 0;
+
+  let redeemedInviteId: number | null = null;
+
+  if (!isFirstUser) {
+    const requiredStaticInvite = context.env.INVITE_CODE?.trim();
+    let hasD1Invites = false;
+    let matchedInviteId: number | null = null;
+
+    try {
+      const invCount = await db
+        .prepare("SELECT COUNT(*) AS cnt FROM invites")
+        .first<{ cnt: number }>();
+      hasD1Invites = (invCount?.cnt ?? 0) > 0;
+
+      if (inviteCode) {
+        const normalizedCode = inviteCode.toUpperCase();
+        const inv = await db
+          .prepare(
+            `SELECT id FROM invites
+             WHERE code = ?
+               AND revoked_at IS NULL
+               AND use_count < max_uses
+               AND (expires_at IS NULL OR expires_at > datetime('now'))`
+          )
+          .bind(normalizedCode)
+          .first<{ id: number }>();
+        if (inv) {
+          matchedInviteId = inv.id;
+        }
+      }
+    } catch {
+      // 0003_invites migration not applied yet; fall back to INVITE_CODE only
+    }
+
+    const inviteEnforced = Boolean(requiredStaticInvite) || hasD1Invites;
+
+    if (matchedInviteId !== null) {
+      // Atomically claim one use so concurrent signups cannot double-spend a single-use code
+      const claim = await db
+        .prepare(
+          `UPDATE invites
+           SET use_count = use_count + 1, last_used_at = datetime('now')
+           WHERE id = ?
+             AND revoked_at IS NULL
+             AND use_count < max_uses
+             AND (expires_at IS NULL OR expires_at > datetime('now'))`
+        )
+        .bind(matchedInviteId)
+        .run();
+
+      if ((claim.meta?.changes ?? 0) === 0) {
+        return jsonResponse(
+          { error: "Invite code has already been used or expired" },
+          403
+        );
+      }
+      redeemedInviteId = matchedInviteId;
+    } else if (inviteEnforced) {
+      const staticMatch =
+        Boolean(requiredStaticInvite) &&
+        timingSafeEqual(inviteCode, requiredStaticInvite!);
+      if (!staticMatch) {
+        return jsonResponse(
+          { error: "Invalid or expired invite code" },
+          403
+        );
+      }
+    }
   }
 
   const passwordHash = await hashPassword(password);
@@ -70,6 +132,19 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
   const userId = res.meta?.last_row_id;
   if (!userId) {
     return jsonResponse({ error: "Failed to create user" }, 500);
+  }
+
+  if (redeemedInviteId !== null) {
+    try {
+      await db
+        .prepare(
+          "INSERT INTO invite_redemptions (invite_id, user_id) VALUES (?, ?)"
+        )
+        .bind(redeemedInviteId, userId)
+        .run();
+    } catch {
+      // Ignore if redemption logging fails after user creation
+    }
   }
 
   const sessionToken = await createSession(db, userId);
