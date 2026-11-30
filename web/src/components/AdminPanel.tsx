@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import {
   Check,
+  ChevronDown,
   Copy,
   Link2,
   Mail,
@@ -432,32 +433,38 @@ export function AdminPanel({ onPendingCountChange }: AdminPanelProps) {
               Generate
             </button>
           </div>
-          <div className="flex items-center gap-3 text-[11px] text-slate-400">
+          <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
             <label className="flex items-center gap-1.5">
               Uses:
-              <select
-                value={inviteMaxUses}
-                onChange={(e) => setInviteMaxUses(Number(e.target.value))}
-                className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-slate-200"
-              >
-                <option value={1}>1 (single-use)</option>
-                <option value={3}>3</option>
-                <option value={5}>5</option>
-                <option value={10}>10</option>
-              </select>
+              <span className="relative inline-flex items-center">
+                <select
+                  value={inviteMaxUses}
+                  onChange={(e) => setInviteMaxUses(Number(e.target.value))}
+                  className="appearance-none rounded-lg border border-slate-700 bg-slate-950 py-1 pr-7 pl-2.5 text-slate-200 focus:border-emerald-500 focus:outline-none"
+                >
+                  <option value={1}>1 (single-use)</option>
+                  <option value={3}>3</option>
+                  <option value={5}>5</option>
+                  <option value={10}>10</option>
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-slate-400" />
+              </span>
             </label>
             <label className="flex items-center gap-1.5">
               Expires:
-              <select
-                value={inviteExpiresDays}
-                onChange={(e) => setInviteExpiresDays(Number(e.target.value))}
-                className="rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 text-slate-200"
-              >
-                <option value={7}>7 days</option>
-                <option value={14}>14 days</option>
-                <option value={30}>30 days</option>
-                <option value={0}>Never</option>
-              </select>
+              <span className="relative inline-flex items-center">
+                <select
+                  value={inviteExpiresDays}
+                  onChange={(e) => setInviteExpiresDays(Number(e.target.value))}
+                  className="appearance-none rounded-lg border border-slate-700 bg-slate-950 py-1 pr-7 pl-2.5 text-slate-200 focus:border-emerald-500 focus:outline-none"
+                >
+                  <option value={7}>7 days</option>
+                  <option value={14}>14 days</option>
+                  <option value={30}>30 days</option>
+                  <option value={0}>Never</option>
+                </select>
+                <ChevronDown className="pointer-events-none absolute right-2 h-3.5 w-3.5 text-slate-400" />
+              </span>
             </label>
           </div>
         </form>

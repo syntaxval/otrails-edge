@@ -56,16 +56,18 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
 
   if (!isFirstUser) {
     const requiredStaticInvite = context.env.INVITE_CODE?.trim();
-    let hasD1Invites = false;
+    let hasInvitesTable = false;
     let matchedInviteId: number | null = null;
 
     try {
-      const invCount = await db
-        .prepare("SELECT COUNT(*) AS cnt FROM invites")
-        .first<{ cnt: number }>();
-      hasD1Invites = (invCount?.cnt ?? 0) > 0;
+      const tbl = await db
+        .prepare(
+          "SELECT 1 AS ok FROM sqlite_master WHERE type = 'table' AND name = 'invites'"
+        )
+        .first<{ ok: number }>();
+      hasInvitesTable = Boolean(tbl?.ok);
 
-      if (inviteCode) {
+      if (hasInvitesTable && inviteCode) {
         const normalizedCode = inviteCode.toUpperCase();
         const inv = await db
           .prepare(
@@ -85,7 +87,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       // 0003_invites migration not applied yet; fall back to INVITE_CODE only
     }
 
-    const inviteEnforced = Boolean(requiredStaticInvite) || hasD1Invites;
+    const inviteEnforced = Boolean(requiredStaticInvite) || hasInvitesTable;
 
     if (matchedInviteId !== null) {
       // Atomically claim one use so concurrent signups cannot double-spend a single-use code
