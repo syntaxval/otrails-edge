@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ArrowLeft } from "lucide-react";
 
 export interface AuthUser {
   id: number;
@@ -9,16 +10,20 @@ export interface AuthUser {
 interface AuthScreenProps {
   hasUsers: boolean;
   inviteRequired: boolean;
+  initialMode?: "login" | "signup";
+  onBack?: () => void;
   onAuthenticated: (user: AuthUser) => void;
 }
 
 export function AuthScreen({
   hasUsers,
   inviteRequired,
+  initialMode,
+  onBack,
   onAuthenticated,
 }: AuthScreenProps) {
   const [mode, setMode] = useState<"login" | "signup">(
-    hasUsers ? "login" : "signup"
+    initialMode ?? (hasUsers ? "login" : "signup")
   );
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
@@ -57,7 +62,18 @@ export function AuthScreen({
 
   return (
     <div className="grid min-h-dvh place-items-center bg-slate-950 p-4 text-slate-100">
-      <div className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/95 p-7 shadow-2xl">
+      <div className="w-full max-w-sm">
+        {onBack && (
+          <button
+            type="button"
+            onClick={onBack}
+            className="mb-3 inline-flex items-center gap-1.5 text-xs font-medium text-slate-400 transition hover:text-slate-200"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            Back to overview & demo
+          </button>
+        )}
+        <div className="rounded-2xl border border-slate-800 bg-slate-900/95 p-7 shadow-2xl">
         <div className="mb-6 flex items-center gap-3">
           <img src="/otrails.svg" alt="otrails-edge" className="h-10 w-10" />
           <div>
@@ -186,6 +202,7 @@ export function AuthScreen({
             )}
           </div>
         )}
+        </div>
       </div>
     </div>
   );

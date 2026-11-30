@@ -117,22 +117,26 @@ export function Sidebar({
           type="button"
           onClick={onToggleOpen}
           aria-label="Open trail explorer"
-          className="fixed inset-x-3 bottom-3 z-20 flex items-center gap-3 rounded-2xl border border-slate-700/60 bg-slate-900/92 px-4 py-2.5 shadow-2xl backdrop-blur-md transition active:scale-[0.99] md:hidden"
+          className="fixed bottom-10 left-1/2 z-20 flex max-w-[calc(100%-8.5rem)] -translate-x-1/2 items-center gap-2.5 rounded-2xl border border-slate-700/60 bg-slate-900/92 px-3 py-2 shadow-2xl backdrop-blur-md transition active:scale-[0.99] md:hidden"
         >
-          <img src="/otrails.svg" alt="otrails-edge" className="h-7 w-7" />
-          <div className="min-w-0 flex-1 text-left">
-            <div className="text-sm font-semibold text-slate-100">
+          <img
+            src="/otrails.svg"
+            alt="otrails-edge"
+            className="h-6 w-6 shrink-0"
+          />
+          <div className="min-w-0 text-left">
+            <div className="truncate text-xs font-semibold text-slate-100">
               otrails-edge
             </div>
-            <div className="text-[11px] text-slate-400">
+            <div className="truncate text-[10px] text-slate-400">
               {summary
                 ? `${filteredActivities.length} trails · ${formatDistance(visibleDistanceM)}`
                 : "Explore trails"}
             </div>
           </div>
-          <span className="inline-flex items-center gap-1 rounded-lg bg-slate-800 px-2.5 py-1 text-xs font-medium text-slate-200">
+          <span className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-slate-800 px-2 py-1 text-[11px] font-medium text-slate-200">
             Explore
-            <ChevronUp className="h-3.5 w-3.5" />
+            <ChevronUp className="h-3 w-3" />
           </span>
         </button>
       </>
@@ -140,7 +144,7 @@ export function Sidebar({
   }
 
   return (
-    <aside className="fixed inset-x-2 bottom-2 z-20 flex max-h-[72dvh] flex-col overflow-hidden rounded-2xl border border-slate-700/60 bg-slate-900/94 shadow-2xl backdrop-blur-md md:inset-x-auto md:top-4 md:bottom-4 md:left-4 md:max-h-none md:w-[22.5rem]">
+    <aside className="fixed inset-x-2 bottom-2 z-20 flex max-h-[72dvh] flex-col overflow-hidden rounded-2xl border border-slate-700/60 bg-slate-900/94 shadow-2xl backdrop-blur-md md:inset-x-auto md:top-4 md:bottom-12 md:left-4 md:max-h-none md:w-[22.5rem]">
       {/* Mobile sheet grab handle */}
       <button
         type="button"

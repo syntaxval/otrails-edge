@@ -1,10 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowLeft, Sparkles } from "lucide-react";
 import { AccountModal } from "./components/AccountModal";
 import { AuthScreen, type AuthUser } from "./components/AuthScreen";
 import { MapControls } from "./components/MapControls";
+import { ShowcasePage } from "./components/ShowcasePage";
 import { Sidebar } from "./components/Sidebar";
 import { type FlyTarget, TrailMap } from "./components/TrailMap";
 import { UploadTrackModal } from "./components/UploadTrackModal";
+import {
+  DEMO_POINTS_GEOJSON,
+  DEMO_SUMMARY,
+  DEMO_TRACKS_GEOJSON,
+  type DemoPreset,
+  type LivePointsGeoJson,
+} from "./lib/demoDataset";
 import {
   type ActivitySummary,
   type BasemapStyleId,
@@ -21,6 +30,8 @@ interface AuthState {
   inviteRequired: boolean;
 }
 
+type AnonView = "showcase" | "demo" | "auth";
+
 export function App() {
   const [auth, setAuth] = useState<AuthState>({
     checked: false,
@@ -29,11 +40,21 @@ export function App() {
     hasUsers: false,
     inviteRequired: false,
   });
+  const [staticHasLocalData, setStaticHasLocalData] = useState<boolean | null>(
+    null
+  );
+  const [anonView, setAnonView] = useState<AnonView>("showcase");
+  const [authInitialMode, setAuthInitialMode] = useState<"login" | "signup">(
+    "login"
+  );
+
   const [accountOpen, setAccountOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [dataVersion, setDataVersion] = useState(0);
   const [liveTracksGeoJson, setLiveTracksGeoJson] =
     useState<LiveTracksGeoJson | null>(null);
+  const [livePointsGeoJson, setLivePointsGeoJson] =
+    useState<LivePointsGeoJson | null>(null);
 
   const [summary, setSummary] = useState<DatasetSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -109,16 +130,53 @@ export function App() {
       });
   }, []);
 
-  // Load summary + live_tracks once auth state is ready
+  // In static mode (local vite dev), check if /data/summary.json exists.
+  // If not (or if ?showcase is set), fall back to the interactive Showcase & Demo flow.
+  useEffect(() => {
+    if (!auth.checked || auth.mode !== "static") return;
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.has("showcase")) {
+      setStaticHasLocalData(false);
+      return;
+    }
+
+    fetch("/data/summary.json")
+      .then((res) => {
+        const ct = res.headers.get("content-type") ?? "";
+        if (!res.ok || !ct.includes("application/json")) {
+          setStaticHasLocalData(false);
+          return null;
+        }
+        return res.json() as Promise<DatasetSummary>;
+      })
+      .then((data) => {
+        if (!data) return;
+        setStaticHasLocalData(true);
+        setSummary(data);
+        if (data.bbox && dataVersion === 0) {
+          flyTo(data.bbox);
+        }
+      })
+      .catch(() => {
+        setStaticHasLocalData(false);
+      });
+  }, [auth.checked, auth.mode, dataVersion]);
+
+  const isAnonymousSession =
+    (auth.mode === "d1" && !auth.user) ||
+    (auth.mode === "static" && staticHasLocalData === false);
+
+  const isDemoMode = isAnonymousSession && anonView === "demo";
+
+  // Load summary + live_tracks for authenticated D1 users
   useEffect(() => {
     if (!auth.checked) return;
-    if (auth.mode === "d1" && !auth.user) return;
-
-    const summaryUrl =
-      auth.mode === "d1" ? "/api/summary" : "/data/summary.json";
+    if (auth.mode !== "d1" || !auth.user) return;
 
     setError(null);
-    fetch(summaryUrl)
+    setLivePointsGeoJson(null);
+    fetch("/api/summary")
       .then((res) => {
         if (!res.ok) throw new Error(`HTTP ${res.status}`);
         return res.json() as Promise<DatasetSummary>;
@@ -135,22 +193,24 @@ export function App() {
         );
       });
 
-    if (auth.mode === "d1") {
-      fetch("/api/tracks")
-        .then((res) => (res.ok ? (res.json() as Promise<LiveTracksGeoJson>) : null))
-        .then((fc) => {
-          if (fc) setLiveTracksGeoJson(fc);
-        })
-        .catch(() => {
-          // ignore if live_tracks table not migrated yet
-        });
-    }
+    fetch("/api/tracks")
+      .then((res) => (res.ok ? (res.json() as Promise<LiveTracksGeoJson>) : null))
+      .then((fc) => {
+        if (fc) setLiveTracksGeoJson(fc);
+      })
+      .catch(() => {
+        // ignore if live_tracks table not migrated yet
+      });
   }, [auth.checked, auth.mode, auth.user, dataVersion]);
 
+  const activeSummary = isDemoMode ? DEMO_SUMMARY : summary;
+  const activeLiveTracks = isDemoMode ? DEMO_TRACKS_GEOJSON : liveTracksGeoJson;
+  const activeLivePoints = isDemoMode ? DEMO_POINTS_GEOJSON : livePointsGeoJson;
+
   const filteredActivities = useMemo(() => {
-    if (!summary) return [];
+    if (!activeSummary) return [];
     const q = searchQuery.trim().toLowerCase();
-    return summary.activities.filter((a) => {
+    return activeSummary.activities.filter((a) => {
       if (
         selectedSports.length > 0 &&
         !selectedSports.includes(a.activityType)
@@ -171,17 +231,24 @@ export function App() {
       }
       return true;
     });
-  }, [summary, selectedSports, selectedCountries, selectedUsers, searchQuery]);
+  }, [
+    activeSummary,
+    selectedSports,
+    selectedCountries,
+    selectedUsers,
+    searchQuery,
+  ]);
 
   const selectedActivity = useMemo(
     () =>
       selectedActivityId
-        ? (summary?.activities.find((a) => a.id === selectedActivityId) ?? null)
+        ? (activeSummary?.activities.find((a) => a.id === selectedActivityId) ??
+          null)
         : null,
-    [summary, selectedActivityId]
+    [activeSummary, selectedActivityId]
   );
 
-  if (!auth.checked) {
+  if (!auth.checked || (auth.mode === "static" && staticHasLocalData === null)) {
     return (
       <div className="grid h-full place-items-center bg-slate-950 text-xs text-slate-400">
         Loading otrails-edge…
@@ -189,14 +256,52 @@ export function App() {
     );
   }
 
-  if (auth.mode === "d1" && !auth.user) {
+  function handleExploreDemo(preset?: DemoPreset) {
+    setSelectedSports([]);
+    setSelectedCountries([]);
+    setSelectedUsers([]);
+    setSearchQuery("");
+    setError(null);
+    setAnonView("demo");
+
+    if (preset) {
+      setSelectedActivityId(preset.id);
+      setTerrain3d(false);
+      window.setTimeout(() => flyTo(preset.bbox), 150);
+    } else {
+      setSelectedActivityId(null);
+      setTerrain3d(false);
+      window.setTimeout(() => flyTo(DEMO_SUMMARY.bbox), 150);
+    }
+  }
+
+  function handleOpenAuth(mode: "login" | "signup") {
+    setAuthInitialMode(mode);
+    setAnonView("auth");
+  }
+
+  if (isAnonymousSession && anonView === "showcase") {
+    return (
+      <ShowcasePage
+        hasUsers={auth.mode === "d1" ? auth.hasUsers : true}
+        inviteRequired={auth.inviteRequired}
+        onExploreDemo={handleExploreDemo}
+        onOpenAuth={handleOpenAuth}
+      />
+    );
+  }
+
+  if (isAnonymousSession && anonView === "auth") {
     return (
       <AuthScreen
-        hasUsers={auth.hasUsers}
+        hasUsers={auth.mode === "d1" ? auth.hasUsers : true}
         inviteRequired={auth.inviteRequired}
-        onAuthenticated={(user) =>
-          setAuth((prev) => ({ ...prev, user, hasUsers: true }))
-        }
+        initialMode={authInitialMode}
+        onBack={() => setAnonView("showcase")}
+        onAuthenticated={(user) => {
+          setAnonView("showcase");
+          setAuth((prev) => ({ ...prev, user, hasUsers: true }));
+        }}
       />
     );
   }
@@ -210,11 +315,11 @@ export function App() {
   function handleToggleCountry(code: string) {
     const next = toggleItem(selectedCountries, code);
     setSelectedCountries(next);
-    if (summary) {
+    if (activeSummary) {
       const matching =
         next.length === 0
-          ? summary.activities
-          : summary.activities.filter(
+          ? activeSummary.activities
+          : activeSummary.activities.filter(
               (a) => a.country && next.includes(a.country)
             );
       flyTo(mergeBboxes(matching.map((a) => a.bbox)));
@@ -225,7 +330,7 @@ export function App() {
     if (selectedActivityId === act.id) {
       setSelectedActivityId(null);
       const visibleBbox = mergeBboxes(filteredActivities.map((a) => a.bbox));
-      flyTo(visibleBbox ?? summary?.bbox ?? null);
+      flyTo(visibleBbox ?? activeSummary?.bbox ?? null);
       return;
     }
     setSelectedActivityId(act.id);
@@ -247,26 +352,33 @@ export function App() {
     setSelectedUsers([]);
     setSearchQuery("");
     setSelectedActivityId(null);
-    flyTo(summary?.bbox ?? null);
+    flyTo(activeSummary?.bbox ?? null);
   }
 
   async function handleLogout() {
     await fetch("/api/auth/logout", { method: "POST" });
     setAccountOpen(false);
     setSummary(null);
+    setLiveTracksGeoJson(null);
     setSelectedActivityId(null);
+    setAnonView("showcase");
     setAuth((prev) => ({ ...prev, user: null }));
   }
 
-  const tilesBaseUrl = auth.mode === "d1" ? "/api/tiles" : "/data/tiles";
+  const tilesBaseUrl = isDemoMode
+    ? null
+    : auth.mode === "d1"
+      ? "/api/tiles"
+      : "/data/tiles";
 
   return (
     <div className="relative h-full w-full">
       <TrailMap
-        key={`${auth.mode}-${auth.user?.id ?? "anon"}`}
+        key={`${auth.mode}-${auth.user?.id ?? (isDemoMode ? "demo" : "anon")}`}
         styleId={styleId}
         tilesBaseUrl={tilesBaseUrl}
-        liveTracksGeoJson={liveTracksGeoJson}
+        liveTracksGeoJson={activeLiveTracks}
+        livePointsGeoJson={activeLivePoints}
         terrain3d={terrain3d}
         selectedSports={selectedSports}
         selectedCountries={selectedCountries}
@@ -276,10 +388,34 @@ export function App() {
         onSelectActivity={setSelectedActivityId}
       />
 
+      {isDemoMode && (
+        <div
+          className={`fixed top-3 left-3 z-20 flex items-center gap-2 rounded-xl border border-slate-700/60 bg-slate-900/90 p-1 text-xs text-slate-200 shadow-xl backdrop-blur-md transition-[left] md:top-4 md:px-2.5 md:py-1.5 ${
+            sidebarOpen ? "md:left-[24.25rem]" : "md:left-[12.25rem]"
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => setAnonView("showcase")}
+            aria-label="Back to overview"
+            title="Back to overview"
+            className="inline-flex items-center gap-1.5 rounded-lg p-1.5 text-slate-300 transition hover:bg-slate-800 hover:text-white md:px-2 md:py-1"
+          >
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span className="hidden md:inline">Overview</span>
+          </button>
+          <span className="hidden h-3.5 w-px bg-slate-700 md:inline-block" />
+          <span className="hidden items-center gap-1.5 pr-1 whitespace-nowrap font-medium text-emerald-300 md:inline-flex">
+            <Sparkles className="h-3.5 w-3.5" />
+            Demo Atlas
+          </span>
+        </div>
+      )}
+
       <Sidebar
         open={sidebarOpen}
         onToggleOpen={() => setSidebarOpen((v) => !v)}
-        summary={summary}
+        summary={activeSummary}
         error={error}
         filteredActivities={filteredActivities}
         selectedSports={selectedSports}

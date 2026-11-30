@@ -38,7 +38,7 @@ export interface LiveTracksGeoJson {
   }[];
 }
 
-export type BasemapStyleId = "positron" | "bright";
+export type BasemapStyleId = "positron" | "bright" | "fiord";
 
 export const BASEMAP_STYLES: { id: BasemapStyleId; label: string; url: string }[] = [
   {
@@ -50,6 +50,11 @@ export const BASEMAP_STYLES: { id: BasemapStyleId; label: string; url: string }[
     id: "bright",
     label: "Bright",
     url: "https://tiles.openfreemap.org/styles/bright",
+  },
+  {
+    id: "fiord",
+    label: "Fiord",
+    url: "https://tiles.openfreemap.org/styles/fiord",
   },
 ];
 

@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
+import { type LivePointsGeoJson } from "../lib/demoDataset";
 import {
   BASEMAP_STYLES,
   type BasemapStyleId,
@@ -22,8 +23,9 @@ export interface FlyTarget {
 
 interface TrailMapProps {
   styleId: BasemapStyleId;
-  tilesBaseUrl: string;
+  tilesBaseUrl: string | null;
   liveTracksGeoJson: LiveTracksGeoJson | null;
+  livePointsGeoJson?: LivePointsGeoJson | null;
   terrain3d: boolean;
   selectedSports: string[];
   selectedCountries: string[];
@@ -31,6 +33,8 @@ interface TrailMapProps {
   selectedActivityId: string | null;
   flyTarget: FlyTarget | null;
   onSelectActivity: (id: string | null) => void;
+  scrollZoom?: boolean;
+  compact?: boolean;
 }
 
 const TRACK_LAYER_IDS = [
@@ -42,6 +46,10 @@ const TRACK_LAYER_IDS = [
   "live-tracks-hit",
 ];
 const EMPTY_FC: LiveTracksGeoJson = {
+  type: "FeatureCollection",
+  features: [],
+};
+const EMPTY_POINTS_FC: LivePointsGeoJson = {
   type: "FeatureCollection",
   features: [],
 };
@@ -135,6 +143,7 @@ export function TrailMap({
   styleId,
   tilesBaseUrl,
   liveTracksGeoJson,
+  livePointsGeoJson = null,
   terrain3d,
   selectedSports,
   selectedCountries,
@@ -142,13 +151,17 @@ export function TrailMap({
   selectedActivityId,
   flyTarget,
   onSelectActivity,
+  scrollZoom = true,
+  compact = false,
 }: TrailMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const styleReadyRef = useRef(false);
   const currentStyleRef = useRef<BasemapStyleId>(styleId);
   const latestPropsRef = useRef({
     tilesBaseUrl,
     liveTracksGeoJson,
+    livePointsGeoJson,
     terrain3d,
     selectedSports,
     selectedCountries,
@@ -159,6 +172,7 @@ export function TrailMap({
   latestPropsRef.current = {
     tilesBaseUrl,
     liveTracksGeoJson,
+    livePointsGeoJson,
     terrain3d,
     selectedSports,
     selectedCountries,
@@ -181,12 +195,14 @@ export function TrailMap({
         map.setFilter(id, filter);
       }
     }
-    if (map.getLayer("tracks-heatmap")) {
-      // When a track is selected, focus heatmap on that track's dwell/court points (if any)
-      map.setFilter(
-        "tracks-heatmap",
-        buildFilterExpression(sp, co, us, actId)
-      );
+    for (const heatmapId of ["tracks-heatmap", "live-points-heatmap"]) {
+      if (map.getLayer(heatmapId)) {
+        // When a track is selected, focus heatmap on that track's dwell/court points (if any)
+        map.setFilter(
+          heatmapId,
+          buildFilterExpression(sp, co, us, actId)
+        );
+      }
     }
     const selectedFilter: maplibregl.FilterSpecification = [
       "==",
@@ -226,7 +242,7 @@ export function TrailMap({
   }
 
   function ensureOverlaysAndTerrain(map: maplibregl.Map) {
-    if (!map.getSource("otrails")) {
+    if (latestPropsRef.current.tilesBaseUrl && !map.getSource("otrails")) {
       map.addSource("otrails", {
         type: "vector",
         tiles: [`${window.location.origin}${latestPropsRef.current.tilesBaseUrl}/{z}/{x}/{y}.pbf`],
@@ -423,9 +439,77 @@ export function TrailMap({
       });
     }
 
-    syncFiltersAndOpacity(map);
+    if (!map.getSource("live-points")) {
+      map.addSource("live-points", {
+        type: "geojson",
+        data: latestPropsRef.current.livePointsGeoJson ?? EMPTY_POINTS_FC,
+      });
 
-    if (latestPropsRef.current.terrain3d) {
+      map.addLayer({
+        id: "live-points-heatmap",
+        type: "heatmap",
+        source: "live-points",
+        paint: {
+          "heatmap-weight": 1,
+          "heatmap-intensity": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            4,
+            0.7,
+            12,
+            1.4,
+            17,
+            2.2,
+          ],
+          "heatmap-radius": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            4,
+            6,
+            12,
+            14,
+            16,
+            22,
+          ],
+          "heatmap-opacity": 0.85,
+          "heatmap-color": [
+            "interpolate",
+            ["linear"],
+            ["heatmap-density"],
+            0,
+            "rgba(37, 99, 235, 0)",
+            0.15,
+            "rgba(59, 130, 246, 0.55)",
+            0.35,
+            "rgba(6, 182, 212, 0.75)",
+            0.55,
+            "rgba(16, 185, 129, 0.85)",
+            0.75,
+            "rgba(250, 204, 21, 0.92)",
+            0.9,
+            "rgba(249, 115, 22, 0.96)",
+            1,
+            "rgba(239, 68, 68, 1)",
+          ],
+        },
+      });
+    }
+
+    syncFiltersAndOpacity(map);
+    syncTerrain(map, false);
+  }
+
+  function syncTerrain(map: maplibregl.Map, animate: boolean) {
+    const enabled = latestPropsRef.current.terrain3d;
+    const beforeTrackId = map.getLayer("tracks-casing")
+      ? "tracks-casing"
+      : map.getLayer("live-tracks-casing")
+        ? "live-tracks-casing"
+        : undefined;
+
+    if (enabled) {
       if (!map.getSource("terrain-dem")) {
         map.addSource("terrain-dem", {
           type: "raster-dem",
@@ -437,9 +521,50 @@ export function TrailMap({
           maxzoom: 15,
         });
       }
-      map.setTerrain({ source: "terrain-dem", exaggeration: 1.4 });
-    } else if (map.getTerrain()) {
-      map.setTerrain(null);
+      if (!map.getSource("terrain-hillshade-dem")) {
+        map.addSource("terrain-hillshade-dem", {
+          type: "raster-dem",
+          tiles: [
+            "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
+          ],
+          encoding: "terrarium",
+          tileSize: 256,
+          maxzoom: 15,
+        });
+      }
+      if (!map.getLayer("terrain-hillshade")) {
+        map.addLayer(
+          {
+            id: "terrain-hillshade",
+            type: "hillshade",
+            source: "terrain-hillshade-dem",
+            layout: { visibility: "visible" },
+            paint: {
+              "hillshade-exaggeration": 0.45,
+              "hillshade-shadow-color": "#334155",
+              "hillshade-highlight-color": "#ffffff",
+              "hillshade-accent-color": "#64748b",
+            },
+          },
+          beforeTrackId
+        );
+      } else {
+        map.setLayoutProperty("terrain-hillshade", "visibility", "visible");
+      }
+      map.setTerrain({ source: "terrain-dem", exaggeration: 1.25 });
+      if (animate) {
+        map.easeTo({ pitch: 48, duration: 500 });
+      }
+    } else {
+      if (map.getTerrain()) {
+        map.setTerrain(null);
+      }
+      if (map.getLayer("terrain-hillshade")) {
+        map.setLayoutProperty("terrain-hillshade", "visibility", "none");
+      }
+      if (animate) {
+        map.easeTo({ pitch: 0, duration: 450 });
+      }
     }
   }
 
@@ -452,6 +577,7 @@ export function TrailMap({
       center: [13.4, 52.52],
       zoom: 6,
       maxPitch: 70,
+      scrollZoom,
       attributionControl: { compact: true },
     });
 
@@ -462,6 +588,7 @@ export function TrailMap({
     );
 
     map.on("style.load", () => {
+      styleReadyRef.current = true;
       ensureOverlaysAndTerrain(map);
     });
 
@@ -528,6 +655,7 @@ export function TrailMap({
     mapRef.current = map;
 
     return () => {
+      styleReadyRef.current = false;
       map.remove();
       mapRef.current = null;
     };
@@ -538,73 +666,67 @@ export function TrailMap({
     const map = mapRef.current;
     if (!map || currentStyleRef.current === styleId) return;
     currentStyleRef.current = styleId;
+    styleReadyRef.current = false;
     map.setStyle(getStyleUrl(styleId));
   }, [styleId]);
 
   // Sync live_tracks GeoJSON data when updated (e.g. after browser upload)
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
+    if (!map || !styleReadyRef.current) return;
     const src = map.getSource("live-tracks") as
       | maplibregl.GeoJSONSource
       | undefined;
     if (src) {
       src.setData(liveTracksGeoJson ?? EMPTY_FC);
     }
-  }, [liveTracksGeoJson]);
+    const pointsSrc = map.getSource("live-points") as
+      | maplibregl.GeoJSONSource
+      | undefined;
+    if (pointsSrc) {
+      pointsSrc.setData(livePointsGeoJson ?? EMPTY_POINTS_FC);
+    }
+  }, [liveTracksGeoJson, livePointsGeoJson]);
 
   // Update filters & selected highlight live
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
+    if (!map || !styleReadyRef.current) return;
     syncFiltersAndOpacity(map);
   }, [selectedSports, selectedCountries, selectedUsers, selectedActivityId]);
 
   // Toggle 3D terrain
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !map.isStyleLoaded()) return;
-    if (terrain3d) {
-      if (!map.getSource("terrain-dem")) {
-        map.addSource("terrain-dem", {
-          type: "raster-dem",
-          tiles: [
-            "https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png",
-          ],
-          encoding: "terrarium",
-          tileSize: 256,
-          maxzoom: 15,
-        });
-      }
-      map.setTerrain({ source: "terrain-dem", exaggeration: 1.4 });
-      map.easeTo({ pitch: 55, duration: 500 });
-    } else {
-      if (map.getTerrain()) {
-        map.setTerrain(null);
-      }
-      map.easeTo({ pitch: 0, duration: 500 });
-    }
+    if (!map || !styleReadyRef.current) return;
+    syncTerrain(map, true);
   }, [terrain3d]);
 
   // Fly to target bbox
   useEffect(() => {
     if (!flyTarget || !mapRef.current) return;
+    const map = mapRef.current;
     const [minLon, minLat, maxLon, maxLat] = flyTarget.bbox;
     const isDesktop = window.innerWidth >= 768;
-    mapRef.current.fitBounds(
+    const padding = compact
+      ? { top: 56, bottom: 40, left: 40, right: 40 }
+      : isDesktop
+        ? { top: 80, bottom: 60, left: 390, right: 60 }
+        : { top: 72, bottom: 110, left: 32, right: 32 };
+
+    map.fitBounds(
       [
         [minLon, minLat],
         [maxLon, maxLat],
       ],
       {
-        padding: isDesktop
-          ? { top: 80, bottom: 60, left: 390, right: 60 }
-          : { top: 72, bottom: 110, left: 32, right: 32 },
-        maxZoom: 14.5,
-        duration: 650,
+        padding,
+        maxZoom: 15.2,
+        duration: 750,
+        pitch: latestPropsRef.current.terrain3d ? 48 : 0,
       }
     );
-  }, [flyTarget]);
+  }, [flyTarget, compact]);
 
   return <div ref={containerRef} className="h-full w-full" />;
 }

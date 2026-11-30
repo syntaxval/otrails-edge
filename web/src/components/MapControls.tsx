@@ -44,7 +44,7 @@ export function MapControls({
         title="Toggle 3D Terrain"
         className={`flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-medium shadow-xl backdrop-blur-md transition ${
           terrain3d
-            ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-200"
+            ? "border-purple-400/70 bg-purple-600/95 text-white shadow-purple-950/40 hover:bg-purple-500"
             : "border-slate-700/60 bg-slate-900/90 text-slate-300 hover:bg-slate-800 hover:text-white"
         }`}
       >
