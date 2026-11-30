@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import {
   Check,
   ChevronDown,
@@ -13,7 +13,7 @@ import {
   XCircle,
 } from "lucide-react";
 
-interface InviteRequestItem {
+export interface InviteRequestItem {
   id: number;
   name: string;
   contact: string;
@@ -24,7 +24,7 @@ interface InviteRequestItem {
   createdAt: string;
 }
 
-interface InviteItem {
+export interface InviteItem {
   id: number;
   code: string;
   note: string;
@@ -38,7 +38,7 @@ interface InviteItem {
   signupUrl: string;
 }
 
-interface AdminUserRow {
+export interface AdminUserRow {
   id: number;
   username: string;
   isAdmin: boolean;
@@ -49,26 +49,32 @@ interface AdminUserRow {
   inviteNote: string | null;
 }
 
-interface AdminStats {
+export interface AdminStats {
   totalUsers: number;
   pendingRequests: number;
   activeInvites: number;
   totalTracks: number;
 }
 
-interface AdminPanelProps {
-  onPendingCountChange?: (count: number) => void;
+export interface AdminDataBundle {
+  stats: AdminStats;
+  users: AdminUserRow[];
+  requests: InviteRequestItem[];
+  invites: InviteItem[];
+  notifyEmail: string;
+  resendConfigured: boolean;
 }
 
-export function AdminPanel({ onPendingCountChange }: AdminPanelProps) {
-  const [stats, setStats] = useState<AdminStats | null>(null);
-  const [users, setUsers] = useState<AdminUserRow[]>([]);
-  const [requests, setRequests] = useState<InviteRequestItem[]>([]);
-  const [invites, setInvites] = useState<InviteItem[]>([]);
+interface AdminPanelProps {
+  data: AdminDataBundle;
+  onRefresh: () => Promise<void>;
+}
 
-  // Notification email state
-  const [notifyEmail, setNotifyEmail] = useState("");
-  const [resendConfigured, setResendConfigured] = useState(false);
+export function AdminPanel({ data, onRefresh }: AdminPanelProps) {
+  const { stats, users, requests, invites, resendConfigured } = data;
+
+  // Notification email state (synced with preloaded data)
+  const [notifyEmail, setNotifyEmail] = useState(data.notifyEmail);
   const [emailStatus, setEmailStatus] = useState<{ ok?: string; err?: string }>(
     {}
   );
@@ -88,41 +94,6 @@ export function AdminPanel({ onPendingCountChange }: AdminPanelProps) {
     {}
   );
 
-  async function loadAll() {
-    const [statsRes, reqRes, invRes] = await Promise.all([
-      fetch("/api/admin-stats"),
-      fetch("/api/invite-requests"),
-      fetch("/api/admin-invites"),
-    ]);
-
-    if (statsRes.ok) {
-      const data = (await statsRes.json()) as {
-        stats: AdminStats;
-        users: AdminUserRow[];
-        notifications: { notifyEmail: string; resendConfigured: boolean };
-      };
-      setStats(data.stats);
-      setUsers(data.users);
-      setNotifyEmail(data.notifications.notifyEmail);
-      setResendConfigured(data.notifications.resendConfigured);
-      onPendingCountChange?.(data.stats.pendingRequests);
-    }
-
-    if (reqRes.ok) {
-      const data = (await reqRes.json()) as { requests: InviteRequestItem[] };
-      setRequests(data.requests);
-    }
-
-    if (invRes.ok) {
-      const data = (await invRes.json()) as { invites: InviteItem[] };
-      setInvites(data.invites);
-    }
-  }
-
-  useEffect(() => {
-    void loadAll();
-  }, []);
-
   async function copyText(key: string, value: string) {
     await navigator.clipboard.writeText(value);
     setCopiedKey(key);
@@ -138,20 +109,21 @@ export function AdminPanel({ onPendingCountChange }: AdminPanelProps) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ notifyEmail, sendTest }),
       });
-      const data = (await res.json()) as {
+      const resData = (await res.json()) as {
         ok?: boolean;
         testSent?: boolean;
         error?: string;
       };
-      if (!res.ok || !data.ok) {
-        setEmailStatus({ err: data.error ?? "Failed to save email" });
+      if (!res.ok || !resData.ok) {
+        setEmailStatus({ err: resData.error ?? "Failed to save email" });
         return;
       }
       setEmailStatus({
-        ok: data.testSent
+        ok: resData.testSent
           ? "Saved and test email sent."
           : "Notification email saved.",
       });
+      await onRefresh();
     } catch {
       setEmailStatus({ err: "Network error" });
     } finally {
@@ -166,13 +138,13 @@ export function AdminPanel({ onPendingCountChange }: AdminPanelProps) {
       body: JSON.stringify({ id, action, expiresDays: 14 }),
     });
     if (res.ok) {
-      const data = (await res.json()) as {
+      const resData = (await res.json()) as {
         invite?: { signupUrl: string };
       };
-      if (data.invite?.signupUrl) {
-        setJustCreatedUrl(data.invite.signupUrl);
+      if (resData.invite?.signupUrl) {
+        setJustCreatedUrl(resData.invite.signupUrl);
       }
-      await loadAll();
+      await onRefresh();
     }
   }
 
@@ -188,10 +160,10 @@ export function AdminPanel({ onPendingCountChange }: AdminPanelProps) {
       }),
     });
     if (res.ok) {
-      const data = (await res.json()) as { invite: { signupUrl: string } };
+      const resData = (await res.json()) as { invite: { signupUrl: string } };
       setInviteNote("");
-      setJustCreatedUrl(data.invite.signupUrl);
-      await loadAll();
+      setJustCreatedUrl(resData.invite.signupUrl);
+      await onRefresh();
     }
   }
 
@@ -200,7 +172,7 @@ export function AdminPanel({ onPendingCountChange }: AdminPanelProps) {
       method: "DELETE",
     });
     if (res.ok) {
-      await loadAll();
+      await onRefresh();
     }
   }
 
@@ -215,61 +187,59 @@ export function AdminPanel({ onPendingCountChange }: AdminPanelProps) {
         newPassword: resetPassword,
       }),
     });
-    const data = (await res.json()) as {
+    const resData = (await res.json()) as {
       ok?: boolean;
       resetUser?: string;
       error?: string;
     };
     if (!res.ok) {
-      setResetStatus({ err: data.error ?? "Failed to reset password" });
+      setResetStatus({ err: resData.error ?? "Failed to reset password" });
       return;
     }
     setResetUsername("");
     setResetPassword("");
-    setResetStatus({ ok: `Password reset for @${data.resetUser}.` });
+    setResetStatus({ ok: `Password reset for @${resData.resetUser}.` });
   }
 
   const pendingRequests = requests.filter((r) => r.status === "pending");
 
   return (
     <div className="space-y-6">
-      {/* Stats Strip */}
-      {stats && (
-        <div className="grid grid-cols-4 gap-2">
-          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-center">
-            <div className="text-base font-semibold text-slate-100">
-              {stats.totalUsers}
-            </div>
-            <div className="text-[10px] uppercase tracking-wider text-slate-500">
-              Users
-            </div>
+      {/* Stats Strip (always rendered with preloaded values so height never jumps) */}
+      <div className="grid grid-cols-4 gap-2">
+        <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-center">
+          <div className="text-base font-semibold text-slate-100">
+            {stats.totalUsers}
           </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-center">
-            <div className="text-base font-semibold text-amber-300">
-              {stats.pendingRequests}
-            </div>
-            <div className="text-[10px] uppercase tracking-wider text-slate-500">
-              Pending
-            </div>
-          </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-center">
-            <div className="text-base font-semibold text-emerald-300">
-              {stats.activeInvites}
-            </div>
-            <div className="text-[10px] uppercase tracking-wider text-slate-500">
-              Invites
-            </div>
-          </div>
-          <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-center">
-            <div className="text-base font-semibold text-slate-100">
-              {stats.totalTracks}
-            </div>
-            <div className="text-[10px] uppercase tracking-wider text-slate-500">
-              Tracks
-            </div>
+          <div className="text-[10px] uppercase tracking-wider text-slate-500">
+            Users
           </div>
         </div>
-      )}
+        <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-center">
+          <div className="text-base font-semibold text-amber-300">
+            {stats.pendingRequests}
+          </div>
+          <div className="text-[10px] uppercase tracking-wider text-slate-500">
+            Pending
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-center">
+          <div className="text-base font-semibold text-emerald-300">
+            {stats.activeInvites}
+          </div>
+          <div className="text-[10px] uppercase tracking-wider text-slate-500">
+            Invites
+          </div>
+        </div>
+        <div className="rounded-xl border border-slate-800 bg-slate-950/70 p-2.5 text-center">
+          <div className="text-base font-semibold text-slate-100">
+            {stats.totalTracks}
+          </div>
+          <div className="text-[10px] uppercase tracking-wider text-slate-500">
+            Tracks
+          </div>
+        </div>
+      </div>
 
       {/* Email Notifications */}
       <section className="space-y-2.5">
