@@ -1,25 +1,41 @@
 # otrails-edge
 
 <p align="left">
-  <img src="./web/public/otrails.svg" width="96" alt="otrails logo" />
+  <img src="./web/public/otrails.svg" width="88" alt="otrails-edge logo" />
 </p>
 
-A personal trail map viewer built with a Rust CLI, felt/tippecanoe, MapLibre GL, and Cloudflare Pages with D1. It runs locally without Docker or PostGIS and deploys on the Cloudflare free tier.
+A private personal trail map for your walks, hikes, runs, and rides. Built with a Rust CLI, `felt/tippecanoe`, MapLibre GL, and Cloudflare Pages with D1. It runs on the Cloudflare free tier without Docker or PostGIS.
+
+**Live app and interactive demo:** [otrails-edge.pages.dev](https://otrails-edge.pages.dev/)
+
+<p align="center">
+  <img src="./docs/demo-fiord.png" alt="otrails-edge demo map in Fiord dark theme showing a Manhattan walk and Central Park thermal heatmaps" />
+</p>
 
 Inspired by [`drmats/otrails`](https://github.com/drmats/otrails).
 
 ## What it does
 
-- The Rust CLI in `cli/` reads Garmin Connect `.zip` exports in parallel across CPU cores (about 1 second for 10,000 `.fit` files). It detects countries offline, trims start and end segments with `--trim-meters` for privacy, separates stationary stops and court sports into heatmap points, and bakes MVT vector tiles through `felt/tippecanoe`.
-- The web app in `web/` renders OpenFreeMap Positron and Bright basemaps with MapLibre GL. It includes 3D terrain from AWS Terrarium DEM, country and sport filters, thermal heatmaps for court sports and long stops, and a responsive mobile bottom sheet.
-- Cloudflare Pages Functions and D1 handle multi-user accounts, PBKDF2-SHA256 password hashing, password changes, admin resets, optional invite codes, per-user personal access tokens (PATs), and per-user vector tiles.
-- Personal trail data under `web/public/data/` and raw `.zip` or `.fit` files stay gitignored so the repository remains safe to keep public.
+- **Try it without an account:** Open [otrails-edge.pages.dev](https://otrails-edge.pages.dev/) to explore sample routes across five countries with sport filters, country flags, thermal heatmaps, and 3D terrain.
+- **Privacy trimming on import:** Cuts the first and last 150 meters from every track (configurable with `--trim-meters`) so your home, hotel, or office never appears on the map.
+- **Tracks and thermal heatmaps:** Renders walking, hiking, running, and cycling as color-coded vector lines. Court sports (such as tennis) and long stops render as thermal heatmaps instead of dense GPS loops.
+- **Three basemaps and 3D terrain:** Switch between OpenFreeMap Positron, Bright, and Fiord (dark theme), and toggle AWS Terrarium 3D terrain with shaded hillshade relief.
+- **Fast local parsing:** The Rust CLI in `cli/` reads Garmin Connect `.zip` exports in parallel across CPU cores (about 1 second for 10,000 `.fit` files), detects countries offline, and bakes MVT vector tiles through `felt/tippecanoe`.
+- **Multi-user accounts on the edge:** Cloudflare Pages Functions and D1 handle accounts, PBKDF2-SHA256 password hashing, password changes, admin resets, optional invite codes, personal access tokens (PATs), and per-user vector tiles.
 
-## Prerequisites
+## Getting started on the web
+
+1. Open [otrails-edge.pages.dev](https://otrails-edge.pages.dev/) and try the interactive demo map, or click **Create account** to register (enter an invite code if the instance requires one).
+2. Once signed in, click the **`+`** button next to your `@username` to upload a `.gpx`, `.tcx`, or `.geojson` file directly from your browser. The app trims start and end segments for privacy before saving.
+3. To bulk-import years of Garmin Connect history with the CLI (or set up automated weekly syncing), open your `@username` menu in the web app and click **Generate PAT**.
+
+## CLI workflow (bulk Garmin imports)
+
+### Prerequisites
 
 - [Rust and Cargo](https://rustup.rs/)
 - [`felt/tippecanoe`](https://github.com/felt/tippecanoe) (`brew install tippecanoe` on macOS)
-- Node.js 20+ and `pnpm`
+- Node.js 20+ and `pnpm` (for local web development or self-hosting)
 
 Install the CLI so `otrails-edge` is available anywhere:
 
@@ -27,11 +43,9 @@ Install the CLI so `otrails-edge` is available anywhere:
 cargo install --path cli
 ```
 
-## CLI workflow
-
 ### Authenticate once
 
-Create a personal access token in the web app by opening your `@username` menu and clicking Generate PAT. Then run:
+First create an account at [otrails-edge.pages.dev](https://otrails-edge.pages.dev/), open your `@username` menu, and click **Generate PAT**. Then run:
 
 ```bash
 otrails-edge auth
@@ -60,6 +74,10 @@ otrails-edge upload
 otrails-edge bake samples/demo-tracks.geojson
 ```
 
+## Weekly Garmin sync
+
+For automatic weekly syncing from Garmin Connect, generate a PAT from your `@username` menu in the web app, then add three repository secrets in GitHub (`GARMIN_EMAIL`, `GARMIN_PASSWORD`, and `OTRAILS_PAT`). The workflow in `.github/workflows/garmin-sync.yml` runs every Sunday at 04:00 UTC and can also be triggered manually from the Actions tab.
+
 ## Local web development
 
 ```bash
@@ -68,9 +86,11 @@ pnpm install
 pnpm dev
 ```
 
-Open `http://127.0.0.1:5173/`. Local `vite dev` reads from `web/public/data/` without Cloudflare configuration.
+Open `http://127.0.0.1:5173/`. Local `vite dev` reads from `web/public/data/` if present, or opens the interactive showcase and demo atlas when no local data is baked.
 
-## Deploying on Cloudflare Pages
+Personal trail data under `web/public/data/` and raw `.zip` or `.fit` files stay gitignored so the repository remains safe to keep public.
+
+## Self-hosting on Cloudflare Pages
 
 ```bash
 cd web
@@ -89,11 +109,6 @@ npx wrangler pages secret put INVITE_CODE --project-name otrails-edge
 # Build and deploy
 pnpm deploy
 ```
-
-## Weekly Garmin sync and browser uploads
-
-- In the web app, click the `+` button next to your `@username` to drop a single `.gpx`, `.tcx`, or `.geojson` track directly into your map with privacy trimming.
-- For automatic weekly syncing from Garmin Connect, add three repository secrets in GitHub (`GARMIN_EMAIL`, `GARMIN_PASSWORD`, and `OTRAILS_PAT`). The workflow in `.github/workflows/garmin-sync.yml` runs every Sunday at 04:00 UTC and can also be triggered manually from the Actions tab.
 
 ## License
 
