@@ -52,7 +52,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     return jsonResponse({ error: "Invalid username or password" }, 401);
   }
 
-  await clearLoginFailures(db, username, ip);
+  await clearLoginFailures(db, username);
   const sessionToken = await createSession(db, row.id);
 
   return jsonResponse(

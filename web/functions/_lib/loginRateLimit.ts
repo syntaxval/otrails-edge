@@ -179,22 +179,21 @@ export async function recordLoginFailure(
   await bumpFailure(db, ipBucket(ip), MAX_IP_FAILURES);
 }
 
-/** Clear counters after a successful login. */
+/**
+ * Clear the username failure counter after a successful login.
+ * Intentionally leaves the IP bucket intact so a valid account on the same IP
+ * cannot reset the IP-level password-spraying counter.
+ */
 export async function clearLoginFailures(
   db: D1Database,
-  username: string,
-  ip: string
+  username: string
 ): Promise<void> {
-  if (!(await tableReady(db))) return;
+  if (!username || !(await tableReady(db))) return;
 
-  const keys = [ipBucket(ip)];
-  if (username) keys.unshift(userBucket(username));
-
-  await db.batch(
-    keys.map((key) =>
-      db.prepare("DELETE FROM login_rate_limits WHERE bucket_key = ?").bind(key)
-    )
-  );
+  await db
+    .prepare("DELETE FROM login_rate_limits WHERE bucket_key = ?")
+    .bind(userBucket(username))
+    .run();
 }
 
 export function tooManyAttemptsResponse(retryAfterSeconds: number): Response {

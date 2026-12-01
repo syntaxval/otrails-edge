@@ -4,15 +4,20 @@ import {
   type PagesContext,
 } from "../_lib/auth";
 
+/** Reject obviously oversized JSON bodies before parsing. */
+const MAX_REQUEST_BODY_BYTES = 8 * 1024 * 1024;
 /** CLI uploads in batches of 40; leave a little headroom. */
 const MAX_TILES_PER_REQUEST = 64;
-/** MVT tiles from tippecanoe are typically small; reject obvious junk. */
-const MAX_BYTES_PER_TILE = 256 * 1024;
+/** Tippecanoe's default uncompressed tile cap is 500 KB; stay well under D1's 1 MB row limit. */
+const MAX_BYTES_PER_TILE = 512 * 1024;
 /** Cap total decoded tile payload per request. */
 const MAX_DECODED_BYTES_PER_REQUEST = 4 * 1024 * 1024;
-/** Matches the CLI default --maximum-zoom. */
-const MAX_ZOOM = 14;
+/** Headroom above CLI default --maximum-zoom=14 for --extend-zooms-if-still-dropping. */
+const MAX_ZOOM = 18;
 const MAX_SUMMARY_JSON_BYTES = 512 * 1024;
+/** Per-user D1 storage quotas so a stolen PAT cannot exhaust shared D1 across requests. */
+const MAX_TILES_PER_USER = 50_000;
+const MAX_TOTAL_TILE_BYTES_PER_USER = 50 * 1024 * 1024;
 
 interface TileUploadItem {
   z: number;
@@ -58,6 +63,14 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
   const user = await getAuthenticatedUser(db, context.request);
   if (!user) return jsonResponse({ error: "Unauthorized" }, 401);
 
+  const contentLength = Number(context.request.headers.get("Content-Length"));
+  if (Number.isFinite(contentLength) && contentLength > MAX_REQUEST_BODY_BYTES) {
+    return jsonResponse(
+      { error: `Request body exceeds ${MAX_REQUEST_BODY_BYTES} bytes` },
+      413
+    );
+  }
+
   let payload: UploadPayload;
   try {
     payload = (await context.request.json()) as UploadPayload;
@@ -65,14 +78,15 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     return jsonResponse({ error: "Invalid JSON payload" }, 400);
   }
 
+  let summaryJson: string | null = null;
   if (payload.summary !== undefined) {
-    let summaryJson: string;
     try {
       summaryJson = JSON.stringify(payload.summary);
     } catch {
       return jsonResponse({ error: "summary must be JSON-serializable" }, 400);
     }
-    if (summaryJson.length > MAX_SUMMARY_JSON_BYTES) {
+    const summaryBytes = new TextEncoder().encode(summaryJson).byteLength;
+    if (summaryBytes > MAX_SUMMARY_JSON_BYTES) {
       return jsonResponse(
         {
           error: `summary exceeds ${MAX_SUMMARY_JSON_BYTES} bytes`,
@@ -166,6 +180,41 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     }
   }
 
+  if (decodedTiles.length > 0) {
+    let existingCount = 0;
+    let existingBytes = 0;
+
+    if (!payload.clear) {
+      const usage = await db
+        .prepare(
+          `SELECT COUNT(*) AS tile_count, COALESCE(SUM(LENGTH(data)), 0) AS total_bytes
+           FROM tiles
+           WHERE user_id = ?`
+        )
+        .bind(user.id)
+        .first<{ tile_count: number; total_bytes: number }>();
+      existingCount = Number(usage?.tile_count ?? 0);
+      existingBytes = Number(usage?.total_bytes ?? 0);
+    }
+
+    if (existingCount + decodedTiles.length > MAX_TILES_PER_USER) {
+      return jsonResponse(
+        {
+          error: `Tile quota exceeded (maximum ${MAX_TILES_PER_USER} tiles per account)`,
+        },
+        413
+      );
+    }
+    if (existingBytes + totalDecodedBytes > MAX_TOTAL_TILE_BYTES_PER_USER) {
+      return jsonResponse(
+        {
+          error: `Tile storage quota exceeded (maximum ${MAX_TOTAL_TILE_BYTES_PER_USER} bytes per account)`,
+        },
+        413
+      );
+    }
+  }
+
   if (payload.clear) {
     await db
       .prepare("DELETE FROM tiles WHERE user_id = ?")
@@ -186,7 +235,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     tilesInserted = stmts.length;
   }
 
-  if (payload.summary !== undefined) {
+  if (summaryJson !== null) {
     await db
       .prepare(
         `INSERT INTO datasets (user_id, summary_json, updated_at)
@@ -195,7 +244,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
            summary_json = excluded.summary_json,
            updated_at = datetime('now')`
       )
-      .bind(user.id, JSON.stringify(payload.summary))
+      .bind(user.id, summaryJson)
       .run();
   }
 
