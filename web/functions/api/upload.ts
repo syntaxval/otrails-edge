@@ -4,6 +4,16 @@ import {
   type PagesContext,
 } from "../_lib/auth";
 
+/** CLI uploads in batches of 40; leave a little headroom. */
+const MAX_TILES_PER_REQUEST = 64;
+/** MVT tiles from tippecanoe are typically small; reject obvious junk. */
+const MAX_BYTES_PER_TILE = 256 * 1024;
+/** Cap total decoded tile payload per request. */
+const MAX_DECODED_BYTES_PER_REQUEST = 4 * 1024 * 1024;
+/** Matches the CLI default --maximum-zoom. */
+const MAX_ZOOM = 14;
+const MAX_SUMMARY_JSON_BYTES = 512 * 1024;
+
 interface TileUploadItem {
   z: number;
   x: number;
@@ -26,6 +36,17 @@ function base64ToBytes(b64: string): Uint8Array {
   return bytes;
 }
 
+function isValidTileCoord(z: number, x: number, y: number): boolean {
+  if (!Number.isInteger(z) || !Number.isInteger(x) || !Number.isInteger(y)) {
+    return false;
+  }
+  if (z < 0 || z > MAX_ZOOM || x < 0 || y < 0) {
+    return false;
+  }
+  const maxIndex = 2 ** z;
+  return x < maxIndex && y < maxIndex;
+}
+
 /**
  * Accepts chunked uploads from the Rust CLI (`Authorization: Bearer pat_...`).
  * Scoped strictly to the authenticated PAT owner's `user_id`.
@@ -44,6 +65,107 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     return jsonResponse({ error: "Invalid JSON payload" }, 400);
   }
 
+  if (payload.summary !== undefined) {
+    let summaryJson: string;
+    try {
+      summaryJson = JSON.stringify(payload.summary);
+    } catch {
+      return jsonResponse({ error: "summary must be JSON-serializable" }, 400);
+    }
+    if (summaryJson.length > MAX_SUMMARY_JSON_BYTES) {
+      return jsonResponse(
+        {
+          error: `summary exceeds ${MAX_SUMMARY_JSON_BYTES} bytes`,
+        },
+        413
+      );
+    }
+  }
+
+  const tiles = payload.tiles;
+  if (tiles !== undefined && !Array.isArray(tiles)) {
+    return jsonResponse({ error: "tiles must be an array" }, 400);
+  }
+  if (Array.isArray(tiles) && tiles.length > MAX_TILES_PER_REQUEST) {
+    return jsonResponse(
+      {
+        error: `Maximum ${MAX_TILES_PER_REQUEST} tiles per request`,
+      },
+      413
+    );
+  }
+
+  const decodedTiles: Array<{ z: number; x: number; y: number; data: Uint8Array }> =
+    [];
+  let totalDecodedBytes = 0;
+
+  if (Array.isArray(tiles) && tiles.length > 0) {
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      const z = Number(t?.z);
+      const x = Number(t?.x);
+      const y = Number(t?.y);
+
+      if (!isValidTileCoord(z, x, y)) {
+        return jsonResponse(
+          {
+            error: `Invalid tile coordinates at index ${i} (expected integers with 0 ≤ z ≤ ${MAX_ZOOM} and in-range x/y)`,
+          },
+          400
+        );
+      }
+
+      if (typeof t.dataBase64 !== "string" || t.dataBase64.length === 0) {
+        return jsonResponse(
+          { error: `Tile at index ${i} is missing dataBase64` },
+          400
+        );
+      }
+
+      // Rough pre-check before decoding: base64 expands ~4/3.
+      const approxBytes = Math.ceil((t.dataBase64.length * 3) / 4);
+      if (approxBytes > MAX_BYTES_PER_TILE) {
+        return jsonResponse(
+          {
+            error: `Tile at index ${i} exceeds ${MAX_BYTES_PER_TILE} bytes`,
+          },
+          413
+        );
+      }
+
+      let data: Uint8Array;
+      try {
+        data = base64ToBytes(t.dataBase64);
+      } catch {
+        return jsonResponse(
+          { error: `Tile at index ${i} has invalid base64 data` },
+          400
+        );
+      }
+
+      if (data.byteLength > MAX_BYTES_PER_TILE) {
+        return jsonResponse(
+          {
+            error: `Tile at index ${i} exceeds ${MAX_BYTES_PER_TILE} bytes`,
+          },
+          413
+        );
+      }
+
+      totalDecodedBytes += data.byteLength;
+      if (totalDecodedBytes > MAX_DECODED_BYTES_PER_REQUEST) {
+        return jsonResponse(
+          {
+            error: `Decoded tile payload exceeds ${MAX_DECODED_BYTES_PER_REQUEST} bytes per request`,
+          },
+          413
+        );
+      }
+
+      decodedTiles.push({ z, x, y, data });
+    }
+  }
+
   if (payload.clear) {
     await db
       .prepare("DELETE FROM tiles WHERE user_id = ?")
@@ -52,13 +174,13 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
   }
 
   let tilesInserted = 0;
-  if (Array.isArray(payload.tiles) && payload.tiles.length > 0) {
-    const stmts = payload.tiles.map((t) =>
+  if (decodedTiles.length > 0) {
+    const stmts = decodedTiles.map((t) =>
       db
         .prepare(
           "INSERT OR REPLACE INTO tiles (user_id, z, x, y, data) VALUES (?, ?, ?, ?, ?)"
         )
-        .bind(user.id, t.z, t.x, t.y, base64ToBytes(t.dataBase64))
+        .bind(user.id, t.z, t.x, t.y, t.data)
     );
     await db.batch(stmts);
     tilesInserted = stmts.length;
