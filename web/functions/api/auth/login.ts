@@ -5,6 +5,13 @@ import {
   type PagesContext,
 } from "../../_lib/auth";
 import { verifyPassword } from "../../_lib/crypto";
+import {
+  assertLoginAllowed,
+  clearLoginFailures,
+  getClientIp,
+  recordLoginFailure,
+  tooManyAttemptsResponse,
+} from "../../_lib/loginRateLimit";
 
 export async function onRequestPost(context: PagesContext): Promise<Response> {
   const db = context.env.DB;
@@ -21,6 +28,12 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
 
   const username = (body.username ?? "").trim().toLowerCase();
   const password = body.password ?? "";
+  const ip = getClientIp(context.request);
+
+  const gate = await assertLoginAllowed(db, username, ip);
+  if (!gate.ok) {
+    return tooManyAttemptsResponse(gate.retryAfterSeconds);
+  }
 
   const row = await db
     .prepare(
@@ -35,9 +48,11 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     }>();
 
   if (!row || !(await verifyPassword(password, row.password_hash))) {
+    await recordLoginFailure(db, username, ip);
     return jsonResponse({ error: "Invalid username or password" }, 401);
   }
 
+  await clearLoginFailures(db, username, ip);
   const sessionToken = await createSession(db, row.id);
 
   return jsonResponse(
