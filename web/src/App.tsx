@@ -401,6 +401,7 @@ export function App() {
         selectedCountries={selectedCountries}
         selectedUsers={selectedUsers}
         selectedActivityId={selectedActivityId}
+        selectedActivity={selectedActivity}
         flyTarget={flyTarget}
         onSelectActivity={setSelectedActivityId}
       />

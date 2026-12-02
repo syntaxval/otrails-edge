@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import maplibregl from "maplibre-gl";
 import { type LivePointsGeoJson } from "../lib/demoDataset";
 import {
+  type ActivitySummary,
   BASEMAP_STYLES,
   type BasemapStyleId,
   DEFAULT_SPORT_COLOR,
@@ -31,6 +32,7 @@ interface TrailMapProps {
   selectedCountries: string[];
   selectedUsers: string[];
   selectedActivityId: string | null;
+  selectedActivity?: ActivitySummary | null;
   flyTarget: FlyTarget | null;
   onSelectActivity: (id: string | null) => void;
   scrollZoom?: boolean;
@@ -100,6 +102,79 @@ function escapeHtml(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
+const CLOCK_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;color:#94a3b8;" aria-hidden="true"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>`;
+const MOUNTAIN_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="flex-shrink:0;color:#94a3b8;" aria-hidden="true"><path d="m8 3 4 8 5-5 5 15H2L8 3z"/></svg>`;
+
+interface PopupActivityInfo {
+  activityType: string;
+  name: string;
+  startTime: string;
+  distanceM: number;
+  durationS: number;
+  elevationGainM: number | null;
+  country: string | null;
+}
+
+function buildActivityPopupHtml(info: PopupActivityInfo): string {
+  const sport = info.activityType || "other";
+  const color = getSportColor(sport);
+  const name = escapeHtml(info.name || "Activity");
+  const date = escapeHtml(formatDate(info.startTime || ""));
+  const dist = formatDistance(info.distanceM || 0);
+  const dur = formatDuration(info.durationS || 0);
+  const countryCode = info.country ?? "";
+  const countryBadge = countryCode
+    ? `<span>${countryFlag(countryCode)} ${escapeHtml(formatCountryName(countryCode))}</span>`
+    : "";
+  const elev =
+    info.elevationGainM != null && info.elevationGainM > 0
+      ? `<span style="display:inline-flex;align-items:center;gap:4px;" title="Elevation gain">${MOUNTAIN_ICON_SVG}<span>${Math.round(info.elevationGainM)} m</span></span>`
+      : "";
+
+  return `
+    <div style="min-width:200px;font-family:system-ui,sans-serif;">
+      <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;padding-right:20px;">
+        <span style="width:9px;height:9px;border-radius:9999px;background:${color};display:inline-block;"></span>
+        <span style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:#94a3b8;">${escapeHtml(formatSportLabel(sport))}</span>
+      </div>
+      <div style="font-weight:600;font-size:14px;color:#f8fafc;margin-bottom:6px;">${name}</div>
+      <div style="display:flex;align-items:center;gap:12px;font-size:12px;color:#cbd5e1;">
+        <span><strong>${dist}</strong></span>
+        <span style="display:inline-flex;align-items:center;gap:4px;" title="Duration">${CLOCK_ICON_SVG}<span>${dur}</span></span>
+        ${elev}
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:11px;color:#64748b;margin-top:6px;">
+        <span>${date}</span>
+        ${countryBadge}
+      </div>
+    </div>
+  `;
+}
+
+function getActivityPopupAnchor(
+  activity: ActivitySummary,
+  liveTracksGeoJson: LiveTracksGeoJson | null
+): [number, number] {
+  const feature = liveTracksGeoJson?.features.find(
+    (f) => String(f.properties?.id ?? "") === activity.id
+  );
+  if (feature) {
+    const geom = feature.geometry;
+    if (geom.type === "LineString" && geom.coordinates.length > 0) {
+      const mid = geom.coordinates[Math.floor(geom.coordinates.length / 2)] as number[];
+      if (mid.length >= 2) return [mid[0], mid[1]];
+    } else if (geom.type === "MultiLineString" && geom.coordinates.length > 0) {
+      const flat = (geom.coordinates as number[][][]).flat();
+      if (flat.length > 0) {
+        const mid = flat[Math.floor(flat.length / 2)];
+        if (mid.length >= 2) return [mid[0], mid[1]];
+      }
+    }
+  }
+  const [minLon, minLat, maxLon, maxLat] = activity.bbox;
+  return [(minLon + maxLon) / 2, (minLat + maxLat) / 2];
+}
+
 function buildColorExpression(): maplibregl.ExpressionSpecification {
   const expr: unknown[] = ["match", ["get", "activityType"]];
   for (const [sport, color] of Object.entries(SPORT_COLORS)) {
@@ -149,6 +224,7 @@ export function TrailMap({
   selectedCountries,
   selectedUsers,
   selectedActivityId,
+  selectedActivity = null,
   flyTarget,
   onSelectActivity,
   scrollZoom = true,
@@ -156,6 +232,8 @@ export function TrailMap({
 }: TrailMapProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
+  const popupRef = useRef<maplibregl.Popup | null>(null);
+  const lastMapClickIdRef = useRef<string | null>(null);
   const styleReadyRef = useRef(false);
   const currentStyleRef = useRef<BasemapStyleId>(styleId);
   const latestPropsRef = useRef({
@@ -607,54 +685,39 @@ export function TrailMap({
 
         const p = feature.properties;
         const id = String(p.id ?? "");
+        lastMapClickIdRef.current = id || null;
         latestPropsRef.current.onSelectActivity(id || null);
 
-        const sport = String(p.activityType ?? "other");
-        const color = getSportColor(sport);
-        const name = escapeHtml(String(p.name ?? "Activity"));
-        const date = escapeHtml(formatDate(String(p.startTime ?? "")));
-        const dist = formatDistance(Number(p.distanceM ?? 0));
-        const dur = formatDuration(Number(p.durationS ?? 0));
-        const user = escapeHtml(String(p.user ?? ""));
-        const countryCode = p.country ? String(p.country) : "";
-        const countryBadge = countryCode
-          ? `<span>${countryFlag(countryCode)} ${escapeHtml(formatCountryName(countryCode))}</span>`
-          : "";
-        const elev =
-          p.elevationGainM != null && Number(p.elevationGainM) > 0
-            ? `<span>↑ ${Math.round(Number(p.elevationGainM))} m</span>`
-            : "";
+        const html = buildActivityPopupHtml({
+          activityType: String(p.activityType ?? "other"),
+          name: String(p.name ?? "Activity"),
+          startTime: String(p.startTime ?? ""),
+          distanceM: Number(p.distanceM ?? 0),
+          durationS: Number(p.durationS ?? 0),
+          elevationGainM:
+            p.elevationGainM != null ? Number(p.elevationGainM) : null,
+          country: p.country ? String(p.country) : null,
+        });
 
-        const html = `
-          <div style="min-width:200px;font-family:system-ui,sans-serif;">
-            <div style="display:flex;align-items:center;gap:6px;margin-bottom:4px;">
-              <span style="width:9px;height:9px;border-radius:9999px;background:${color};display:inline-block;"></span>
-              <span style="font-size:11px;text-transform:uppercase;letter-spacing:0.05em;color:#94a3b8;">${escapeHtml(formatSportLabel(sport))}</span>
-              <span style="margin-left:auto;font-size:11px;color:#64748b;">@${user}</span>
-            </div>
-            <div style="font-weight:600;font-size:14px;color:#f8fafc;margin-bottom:6px;">${name}</div>
-            <div style="display:flex;gap:12px;font-size:12px;color:#cbd5e1;">
-              <span><strong>${dist}</strong></span>
-              <span>${dur}</span>
-              ${elev}
-            </div>
-            <div style="display:flex;justify-content:space-between;font-size:11px;color:#64748b;margin-top:6px;">
-              <span>${date}</span>
-              ${countryBadge}
-            </div>
-          </div>
-        `;
-
-        new maplibregl.Popup({ offset: 10 })
+        popupRef.current?.remove();
+        const popup = new maplibregl.Popup({ offset: 10 })
           .setLngLat(e.lngLat)
           .setHTML(html)
           .addTo(map);
+        popup.on("close", () => {
+          if (popupRef.current === popup) {
+            popupRef.current = null;
+          }
+        });
+        popupRef.current = popup;
       });
     }
 
     mapRef.current = map;
 
     return () => {
+      popupRef.current?.remove();
+      popupRef.current = null;
       styleReadyRef.current = false;
       map.remove();
       mapRef.current = null;
@@ -694,6 +757,42 @@ export function TrailMap({
     if (!map || !styleReadyRef.current) return;
     syncFiltersAndOpacity(map);
   }, [selectedSports, selectedCountries, selectedUsers, selectedActivityId]);
+
+  // Auto-open popup when an activity is selected (e.g. from sidebar or upload)
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (!selectedActivity) {
+      lastMapClickIdRef.current = null;
+      popupRef.current?.remove();
+      popupRef.current = null;
+      return;
+    }
+
+    if (lastMapClickIdRef.current === selectedActivity.id) {
+      lastMapClickIdRef.current = null;
+      return;
+    }
+
+    const anchor = getActivityPopupAnchor(
+      selectedActivity,
+      latestPropsRef.current.liveTracksGeoJson
+    );
+    const html = buildActivityPopupHtml(selectedActivity);
+
+    popupRef.current?.remove();
+    const popup = new maplibregl.Popup({ offset: 10 })
+      .setLngLat(anchor)
+      .setHTML(html)
+      .addTo(map);
+    popup.on("close", () => {
+      if (popupRef.current === popup) {
+        popupRef.current = null;
+      }
+    });
+    popupRef.current = popup;
+  }, [selectedActivity]);
 
   // Toggle 3D terrain
   useEffect(() => {
