@@ -39,9 +39,9 @@ enum Commands {
         /// Path to the Garmin Connect export .zip archive
         input: PathBuf,
 
-        /// Trim N meters from the start and end of every track for privacy (default: 150)
-        #[arg(long, default_value_t = 150.0)]
-        trim_meters: f64,
+        /// Trim N meters from the start and end of every track for privacy (default: 0, full tracks)
+        #[arg(long, alias = "trim-meters", default_value_t = 0.0)]
+        privacy: f64,
 
         /// Local output directory for baked data (auto-detects web/public/data)
         #[arg(short, long)]
@@ -65,9 +65,9 @@ enum Commands {
         #[arg(short, long)]
         out: Option<PathBuf>,
 
-        /// Trim N meters from the start and end of every track for privacy (default: 150)
-        #[arg(long, default_value_t = 150.0)]
-        trim_meters: f64,
+        /// Trim N meters from the start and end of every track for privacy (default: 0, full tracks)
+        #[arg(long, alias = "trim-meters", default_value_t = 0.0)]
+        privacy: f64,
 
         /// Default visibility tag for tracks (private | shared | public)
         #[arg(long, default_value = "private")]
@@ -222,7 +222,7 @@ fn main() -> Result<()> {
 
         Commands::Sync {
             input,
-            trim_meters,
+            privacy,
             out,
             max_zoom,
         } => {
@@ -234,7 +234,7 @@ fn main() -> Result<()> {
                 &input,
                 &user,
                 &out_dir,
-                trim_meters,
+                privacy,
                 "private",
                 max_zoom,
                 false,
@@ -257,7 +257,7 @@ fn main() -> Result<()> {
             input,
             user,
             out,
-            trim_meters,
+            privacy,
             visibility,
             max_zoom,
             pmtiles,
@@ -278,7 +278,7 @@ fn main() -> Result<()> {
                 &input,
                 &resolved_user,
                 &out_dir,
-                trim_meters,
+                privacy,
                 &visibility,
                 max_zoom,
                 pmtiles,

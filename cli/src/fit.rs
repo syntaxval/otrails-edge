@@ -12,7 +12,18 @@ pub struct ParsedFitTrack {
     pub sport: Option<String>,
     pub total_distance_m: Option<f64>,
     pub total_timer_s: Option<f64>,
+    pub total_elapsed_s: Option<f64>,
     pub elevation_gain_m: Option<f64>,
+    pub elevation_loss_m: Option<f64>,
+    pub min_elevation_m: Option<f64>,
+    pub max_elevation_m: Option<f64>,
+    pub avg_hr: Option<u16>,
+    pub min_hr: Option<u16>,
+    pub max_hr: Option<u16>,
+    pub calories: Option<u32>,
+    pub max_speed_mps: Option<f64>,
+    pub avg_cadence: Option<u16>,
+    pub max_cadence: Option<u16>,
     pub points: Vec<TrackPoint>,
 }
 
@@ -61,7 +72,20 @@ pub fn parse_fit_bytes(bytes: &[u8]) -> Result<Option<ParsedFitTrack>> {
     let mut sport: Option<String> = None;
     let mut total_distance_m: Option<f64> = None;
     let mut total_timer_s: Option<f64> = None;
+    let mut total_elapsed_s: Option<f64> = None;
     let mut total_ascent_m: Option<f64> = None;
+    let mut total_descent_m: Option<f64> = None;
+    let mut min_altitude_m: Option<f64> = None;
+    let mut max_altitude_m: Option<f64> = None;
+    let mut avg_hr: Option<u16> = None;
+    let mut min_hr: Option<u16> = None;
+    let mut rec_min_hr: Option<u16> = None;
+    let mut max_hr: Option<u16> = None;
+    let mut calories: Option<u32> = None;
+    let mut max_speed_mps: Option<f64> = None;
+    let mut avg_cadence_raw: Option<u16> = None;
+    let mut max_cadence_raw: Option<u16> = None;
+    let mut is_running_cadence = false;
 
     for record in records {
         match record.kind() {
@@ -81,13 +105,99 @@ pub fn parse_fit_bytes(bytes: &[u8]) -> Result<Option<ParsedFitTrack>> {
                         "total_distance" => {
                             total_distance_m = value_as_f64(field.value());
                         }
-                        "total_timer_time" | "total_elapsed_time" => {
+                        "total_timer_time" => {
                             if total_timer_s.is_none() {
                                 total_timer_s = value_as_f64(field.value());
                             }
                         }
+                        "total_elapsed_time" => {
+                            if total_elapsed_s.is_none() {
+                                total_elapsed_s = value_as_f64(field.value());
+                            }
+                        }
                         "total_ascent" => {
                             total_ascent_m = value_as_f64(field.value());
+                        }
+                        "total_descent" => {
+                            total_descent_m = value_as_f64(field.value());
+                        }
+                        "enhanced_min_altitude" | "min_altitude" => {
+                            if min_altitude_m.is_none() {
+                                min_altitude_m = value_as_f64(field.value());
+                            }
+                        }
+                        "enhanced_max_altitude" | "max_altitude" => {
+                            if max_altitude_m.is_none() {
+                                max_altitude_m = value_as_f64(field.value());
+                            }
+                        }
+                        "avg_heart_rate" => {
+                            if avg_hr.is_none() {
+                                avg_hr = value_as_i64(field.value())
+                                    .filter(|&v| v > 0 && v <= 260)
+                                    .map(|v| v as u16);
+                            }
+                        }
+                        "min_heart_rate" => {
+                            if min_hr.is_none() {
+                                min_hr = value_as_i64(field.value())
+                                    .filter(|&v| v > 0 && v <= 260)
+                                    .map(|v| v as u16);
+                            }
+                        }
+                        "max_heart_rate" => {
+                            if max_hr.is_none() {
+                                max_hr = value_as_i64(field.value())
+                                    .filter(|&v| v > 0 && v <= 260)
+                                    .map(|v| v as u16);
+                            }
+                        }
+                        "total_calories" => {
+                            if calories.is_none() {
+                                calories = value_as_i64(field.value())
+                                    .filter(|&v| v > 0 && v < 100_000)
+                                    .map(|v| v as u32);
+                            }
+                        }
+                        "enhanced_max_speed" | "max_speed" => {
+                            if max_speed_mps.is_none() {
+                                max_speed_mps = value_as_f64(field.value())
+                                    .filter(|v| v.is_finite() && *v > 0.0);
+                            }
+                        }
+                        "avg_running_cadence" => {
+                            if avg_cadence_raw.is_none() {
+                                if let Some(v) = value_as_i64(field.value())
+                                    .filter(|&v| v > 0 && v <= 300)
+                                {
+                                    avg_cadence_raw = Some(v as u16);
+                                    is_running_cadence = true;
+                                }
+                            }
+                        }
+                        "avg_cadence" => {
+                            if avg_cadence_raw.is_none() {
+                                avg_cadence_raw = value_as_i64(field.value())
+                                    .filter(|&v| v > 0 && v <= 300)
+                                    .map(|v| v as u16);
+                            }
+                        }
+                        "max_running_cadence" => {
+                            if max_cadence_raw.is_none() {
+                                if let Some(v) = value_as_i64(field.value())
+                                    .filter(|&v| v > 0 && v <= 300)
+                                {
+                                    max_cadence_raw = Some(v as u16);
+                                    is_running_cadence = true;
+                                }
+                            }
+                        }
+                        "max_cadence" => {
+                            if max_cadence_raw.is_none() {
+                                max_cadence_raw = value_as_i64(field.value())
+                                    .filter(|&v| v > 0 && v <= 300)
+                                    .map(|v| v as u16);
+                            }
                         }
                         _ => {}
                     }
@@ -110,6 +220,14 @@ pub fn parse_fit_bytes(bytes: &[u8]) -> Result<Option<ParsedFitTrack>> {
                         "timestamp" => {
                             if first_record_ts.is_none() {
                                 first_record_ts = value_as_timestamp_ms(field.value());
+                            }
+                        }
+                        "heart_rate" => {
+                            if let Some(hr) = value_as_i64(field.value())
+                                .filter(|&v| v >= 30 && v <= 260)
+                                .map(|v| v as u16)
+                            {
+                                rec_min_hr = Some(rec_min_hr.map_or(hr, |prev| prev.min(hr)));
                             }
                         }
                         _ => {}
@@ -136,12 +254,47 @@ pub fn parse_fit_bytes(bytes: &[u8]) -> Result<Option<ParsedFitTrack>> {
         return Ok(None);
     }
 
+    // Fall back to Record point altitudes if Session min/max altitude was absent
+    let mut rec_min_ele: Option<f64> = None;
+    let mut rec_max_ele: Option<f64> = None;
+    for p in &points {
+        if let Some(e) = p.ele.filter(|e| e.is_finite() && *e > -500.0 && *e < 9000.0) {
+            rec_min_ele = Some(rec_min_ele.map_or(e, |prev| prev.min(e)));
+            rec_max_ele = Some(rec_max_ele.map_or(e, |prev| prev.max(e)));
+        }
+    }
+
+    // Garmin FIT stores running/walking cadence as single-foot strides/min; double to steps/min
+    let is_foot_sport = sport
+        .as_deref()
+        .is_some_and(|s| s.contains("running") || s.contains("walking") || s.contains("hiking"));
+    let scale_cadence = |c: u16| -> u16 {
+        if (is_running_cadence || is_foot_sport) && c <= 120 {
+            c * 2
+        } else {
+            c
+        }
+    };
+    let avg_cadence = avg_cadence_raw.map(scale_cadence);
+    let max_cadence = max_cadence_raw.map(scale_cadence);
+
     Ok(Some(ParsedFitTrack {
         start_time_ms: start_time_ms.or(first_record_ts),
         sport,
         total_distance_m,
-        total_timer_s,
+        total_timer_s: total_timer_s.or(total_elapsed_s),
+        total_elapsed_s,
         elevation_gain_m: total_ascent_m,
+        elevation_loss_m: total_descent_m,
+        min_elevation_m: min_altitude_m.or(rec_min_ele),
+        max_elevation_m: max_altitude_m.or(rec_max_ele),
+        avg_hr,
+        min_hr: min_hr.or(rec_min_hr),
+        max_hr,
+        calories,
+        max_speed_mps,
+        avg_cadence,
+        max_cadence,
         points,
     }))
 }

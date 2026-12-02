@@ -9,21 +9,20 @@ A private personal trail map for your walks, hikes, runs, and rides. Built with 
 **Live app and interactive demo:** [otrails-edge.pages.dev](https://otrails-edge.pages.dev/)
 
 <p align="center">
-  <img src="./docs/demo-fiord.png" alt="otrails-edge demo map in Fiord dark theme showing a Manhattan walk and Central Park thermal heatmaps" />
+  <img src="./docs/demo-fiord.png" alt="otrails-edge demo map in Fiord dark theme showing the Oeschinensee Panorama Loop with the docked track details panel and elevation profile" />
 </p>
 
 Inspired by [`drmats/otrails`](https://github.com/drmats/otrails).
 
 ## What it does
 
-- **Try it without an account:** Open [otrails-edge.pages.dev](https://otrails-edge.pages.dev/) to explore sample routes across five countries with sport filters, country flags, thermal heatmaps, and 3D terrain.
-- **Privacy trimming on import:** Cuts the first and last 150 meters from every track (configurable with `--trim-meters`) so your home, hotel, or office never appears on the map.
-- **Tracks and thermal heatmaps:** Renders walking, hiking, running, and cycling as color-coded vector lines. Court sports (such as tennis) and long stops render as thermal heatmaps instead of dense GPS loops.
+- **Tracks and thermal heatmaps:** Renders walking, hiking, running, and cycling as color-coded vector lines, while court sports (such as tennis) and long stops render as thermal heatmaps. Selecting any track opens a docked details card with an elevation profile sparkline, pace/speed, heart rate, calories, cadence, climb rate, and pause time.
 - **Three basemaps and 3D terrain:** Switch between OpenFreeMap Positron, Bright, and Fiord (dark theme), and toggle AWS Terrarium 3D terrain with shaded hillshade relief.
-- **Fast local parsing:** The Rust CLI in `cli/` reads Garmin Connect `.zip` exports in parallel across CPU cores (about 1 second for 10,000 `.fit` files), detects countries offline, and bakes MVT vector tiles through `felt/tippecanoe`.
-- **Multi-user accounts on the edge:** Cloudflare Pages Functions and D1 handle accounts, PBKDF2-SHA256 password hashing, password changes, admin resets, optional invite codes, personal access tokens (PATs), and per-user vector tiles.
+- **Fast local parsing:** The Rust CLI in `cli/` reads Garmin Connect `.zip` exports in parallel across CPU cores (about 1 second for 10,000 `.fit` files), extracts per-track telemetry and elevation profiles, detects countries offline, and bakes MVT vector tiles through `felt/tippecanoe`.
+- **Privacy trimming on import:** Keeps full tracks by default, or pass `--privacy <meters>` (e.g., `--privacy 150`) to cut the first and last N meters from every track so your home, hotel, or office never appears on the map.
+- **Multi-user accounts on the edge:** Cloudflare Pages Functions and D1 handle accounts, PBKDF2-SHA256 password hashing, login rate-limiting, password changes, admin resets, per-person invite codes, personal access tokens (PATs), and per-user vector tiles with storage quotas.
 
-## Getting started on the web
+## Getting started on the Web
 
 1. Open [otrails-edge.pages.dev](https://otrails-edge.pages.dev/) and try the interactive demo map, or click **Create account** to register (enter an invite code if the instance requires one).
 2. Once signed in, click the **`+`** button next to your `@username` to upload a `.gpx`, `.tcx`, or `.geojson` file directly from your browser. The app trims start and end segments for privacy before saving.
@@ -59,7 +58,7 @@ The CLI prompts for the token with hidden input so it does not enter your shell 
 otrails-edge sync ~/Downloads/garmin.zip
 ```
 
-This parses the archive, trims the first and last 150 meters of each track (`--trim-meters 0` keeps full tracks), bakes vector tiles into `web/public/data`, and uploads them to your account.
+This parses the archive, extracts `.fit` metrics and elevation profiles, bakes vector tiles into `web/public/data`, and uploads them to your account (overwriting previous CLI-baked tiles and summary). Full tracks are kept by default; pass `--privacy 150` to trim the first and last 150 meters of every track.
 
 ### Other commands
 
@@ -101,6 +100,8 @@ npx wrangler pages project create otrails-edge --production-branch main
 npx wrangler d1 create otrails-edge-db
 npx wrangler d1 execute otrails-edge-db --remote --file=./migrations/0001_init.sql
 npx wrangler d1 execute otrails-edge-db --remote --file=./migrations/0002_live_tracks.sql
+npx wrangler d1 execute otrails-edge-db --remote --file=./migrations/0003_invites.sql
+npx wrangler d1 execute otrails-edge-db --remote --file=./migrations/0004_login_rate_limits.sql
 # Add the printed [[d1_databases]] block (with binding = "DB") to web/wrangler.toml
 
 # Optional: require an invite code for sign-ups after the first admin account

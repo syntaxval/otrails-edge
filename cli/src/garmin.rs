@@ -37,8 +37,20 @@ pub struct GarminSummaryActivity {
     pub distance: Option<f64>,
     /// Garmin summarizedActivities stores duration in milliseconds.
     pub duration: Option<f64>,
+    /// Garmin summarizedActivities stores elapsedDuration in milliseconds.
+    pub elapsed_duration: Option<f64>,
     /// Garmin summarizedActivities stores elevationGain in centimeters.
     pub elevation_gain: Option<f64>,
+    /// Garmin summarizedActivities stores elevationLoss in centimeters.
+    pub elevation_loss: Option<f64>,
+    /// Garmin summarizedActivities stores minElevation in centimeters.
+    pub min_elevation: Option<f64>,
+    /// Garmin summarizedActivities stores maxElevation in centimeters.
+    pub max_elevation: Option<f64>,
+    pub avg_hr: Option<f64>,
+    pub min_hr: Option<f64>,
+    pub max_hr: Option<f64>,
+    pub calories: Option<f64>,
 }
 
 impl GarminSummaryActivity {
@@ -55,9 +67,77 @@ impl GarminSummaryActivity {
         self.duration.map(|ms| ms / 1000.0)
     }
 
+    pub fn elapsed_duration_seconds(&self) -> Option<f64> {
+        self.elapsed_duration.map(|ms| ms / 1000.0)
+    }
+
     pub fn elevation_gain_meters(&self) -> Option<f64> {
         self.elevation_gain.map(|cm| cm / 100.0)
     }
+
+    pub fn elevation_loss_meters(&self) -> Option<f64> {
+        self.elevation_loss.map(|cm| cm / 100.0)
+    }
+
+    pub fn min_elevation_meters(&self) -> Option<f64> {
+        self.min_elevation.map(|cm| cm / 100.0)
+    }
+
+    pub fn max_elevation_meters(&self) -> Option<f64> {
+        self.max_elevation.map(|cm| cm / 100.0)
+    }
+
+    pub fn avg_hr_u16(&self) -> Option<u16> {
+        self.avg_hr
+            .filter(|v| v.is_finite() && *v > 0.0 && *v <= 260.0)
+            .map(|v| v.round() as u16)
+    }
+
+    pub fn min_hr_u16(&self) -> Option<u16> {
+        self.min_hr
+            .filter(|v| v.is_finite() && *v > 0.0 && *v <= 260.0)
+            .map(|v| v.round() as u16)
+    }
+
+    pub fn max_hr_u16(&self) -> Option<u16> {
+        self.max_hr
+            .filter(|v| v.is_finite() && *v > 0.0 && *v <= 260.0)
+            .map(|v| v.round() as u16)
+    }
+
+    pub fn calories_u32(&self) -> Option<u32> {
+        self.calories
+            .filter(|v| v.is_finite() && *v > 0.0 && *v < 100_000.0)
+            .map(|v| v.round() as u32)
+    }
+}
+
+/// Samples up to `max_samples` evenly spaced elevation values (rounded integer meters)
+/// from a track's points for lightweight sparkline rendering.
+pub fn sample_elevation_profile(
+    points: &[crate::models::TrackPoint],
+    max_samples: usize,
+) -> Option<Vec<i32>> {
+    let eles: Vec<f64> = points
+        .iter()
+        .filter_map(|p| p.ele.filter(|e| e.is_finite() && *e > -500.0 && *e < 9000.0))
+        .collect();
+
+    if eles.len() < 4 || max_samples < 2 {
+        return None;
+    }
+
+    if eles.len() <= max_samples {
+        return Some(eles.into_iter().map(|e| e.round() as i32).collect());
+    }
+
+    let last = eles.len() - 1;
+    let mut out = Vec::with_capacity(max_samples);
+    for i in 0..max_samples {
+        let idx = (i * last) / (max_samples - 1);
+        out.push(eles[idx].round() as i32);
+    }
+    Some(out)
 }
 
 pub struct IngestOptions<'a> {
@@ -226,6 +306,34 @@ pub fn ingest_garmin_zip(opts: &IngestOptions<'_>) -> Result<IngestReport> {
         let elevation_gain_m = matched
             .and_then(|m| m.elevation_gain_meters())
             .or(track.elevation_gain_m);
+        let elevation_loss_m = track
+            .elevation_loss_m
+            .or_else(|| matched.and_then(|m| m.elevation_loss_meters()));
+        let min_elevation_m = track
+            .min_elevation_m
+            .or_else(|| matched.and_then(|m| m.min_elevation_meters()));
+        let max_elevation_m = track
+            .max_elevation_m
+            .or_else(|| matched.and_then(|m| m.max_elevation_meters()));
+        let elevation_profile = sample_elevation_profile(&trimmed, 24);
+        let avg_hr = track
+            .avg_hr
+            .or_else(|| matched.and_then(|m| m.avg_hr_u16()));
+        let min_hr = track
+            .min_hr
+            .or_else(|| matched.and_then(|m| m.min_hr_u16()));
+        let max_hr = track
+            .max_hr
+            .or_else(|| matched.and_then(|m| m.max_hr_u16()));
+        let calories = track
+            .calories
+            .or_else(|| matched.and_then(|m| m.calories_u32()));
+        let elapsed_duration_s = track
+            .total_elapsed_s
+            .or_else(|| matched.and_then(|m| m.elapsed_duration_seconds()));
+        let max_speed_mps = track.max_speed_mps;
+        let avg_cadence = track.avg_cadence;
+        let max_cadence = track.max_cadence;
 
         total_distance_m += distance_m;
         total_duration_s += duration_s;
@@ -303,6 +411,18 @@ pub fn ingest_garmin_zip(opts: &IngestOptions<'_>) -> Result<IngestReport> {
             distance_m: (distance_m * 10.0).round() / 10.0,
             duration_s: duration_s.round(),
             elevation_gain_m: elevation_gain_m.map(|e| (e * 10.0).round() / 10.0),
+            elevation_loss_m: elevation_loss_m.map(|e| (e * 10.0).round() / 10.0),
+            min_elevation_m: min_elevation_m.map(|e| (e * 10.0).round() / 10.0),
+            max_elevation_m: max_elevation_m.map(|e| (e * 10.0).round() / 10.0),
+            elevation_profile,
+            avg_hr,
+            min_hr,
+            max_hr,
+            calories,
+            elapsed_duration_s: elapsed_duration_s.map(|e| e.round()),
+            max_speed_mps: max_speed_mps.map(|s| (s * 100.0).round() / 100.0),
+            avg_cadence,
+            max_cadence,
             point_count: trimmed.len(),
             trimmed_meters: opts.trim_meters,
             visibility: opts.visibility.to_string(),
@@ -342,7 +462,7 @@ pub fn ingest_garmin_zip(opts: &IngestOptions<'_>) -> Result<IngestReport> {
 
     fs::write(&geojson_path, serde_json::to_vec(&collection)?)?;
     fs::write(&points_geojson_path, serde_json::to_vec(&points_collection)?)?;
-    fs::write(&summary_path, serde_json::to_vec_pretty(&summary)?)?;
+    fs::write(&summary_path, serde_json::to_vec(&summary)?)?;
 
     Ok(IngestReport {
         fit_files_scanned,

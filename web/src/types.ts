@@ -8,6 +8,18 @@ export interface ActivitySummary {
   distanceM: number;
   durationS: number;
   elevationGainM: number | null;
+  elevationLossM?: number | null;
+  minElevationM?: number | null;
+  maxElevationM?: number | null;
+  elevationProfile?: number[] | null;
+  avgHr?: number | null;
+  minHr?: number | null;
+  maxHr?: number | null;
+  calories?: number | null;
+  elapsedDurationS?: number | null;
+  maxSpeedMps?: number | null;
+  avgCadence?: number | null;
+  maxCadence?: number | null;
   pointCount: number;
   trimmedMeters: number;
   visibility: string;
@@ -189,6 +201,21 @@ export function formatClimbRate(
   const perKm = Math.round(elevationGainM / (distanceM / 1000));
   if (perKm <= 0) return null;
   return `${perKm} m/km`;
+}
+
+export function formatMaxSpeed(mps: number): string {
+  return `${(mps * 3.6).toFixed(1)} km/h`;
+}
+
+export function formatCadence(cadence: number, activityType: string): string {
+  const lower = activityType.toLowerCase();
+  const unit =
+    lower.includes("cycl") || lower.includes("bik") ? "rpm" : "spm";
+  return `${Math.round(cadence)} ${unit}`;
+}
+
+export function formatAltitude(meters: number): string {
+  return `${Math.round(meters).toLocaleString()} m`;
 }
 
 export function mergeBboxes(

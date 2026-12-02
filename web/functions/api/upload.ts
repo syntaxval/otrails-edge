@@ -14,7 +14,8 @@ const MAX_BYTES_PER_TILE = 512 * 1024;
 const MAX_DECODED_BYTES_PER_REQUEST = 4 * 1024 * 1024;
 /** Headroom above CLI default --maximum-zoom=14 for --extend-zooms-if-still-dropping. */
 const MAX_ZOOM = 18;
-const MAX_SUMMARY_JSON_BYTES = 512 * 1024;
+/** Stay safely under D1's 1 MiB row limit while accommodating rich FIT summaries & elevation profiles. */
+const MAX_SUMMARY_JSON_BYTES = 900 * 1024;
 /** Per-user D1 storage quotas so a stolen PAT cannot exhaust shared D1 across requests. */
 const MAX_TILES_PER_USER = 50_000;
 const MAX_TOTAL_TILE_BYTES_PER_USER = 50 * 1024 * 1024;

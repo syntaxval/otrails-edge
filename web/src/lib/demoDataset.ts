@@ -383,21 +383,143 @@ function buildDemoPoints(): LivePointsGeoJson {
   return { type: "FeatureCollection", features };
 }
 
-const activities: ActivitySummary[] = RAW_DEMO_TRACKS.map((t) => ({
-  id: t.id,
-  user: "demo",
-  name: t.name,
-  activityType: t.activityType,
-  country: t.country,
-  startTime: t.startTime,
-  distanceM: t.distanceM,
-  durationS: t.durationS,
-  elevationGainM: t.elevationGainM,
-  pointCount: t.coordinates.length,
-  trimmedMeters: 150,
-  visibility: "public",
-  bbox: computeBbox(t.coordinates),
-}));
+const DEMO_FIT_EXTRAS: Record<
+  string,
+  Pick<
+    ActivitySummary,
+    | "elevationLossM"
+    | "minElevationM"
+    | "maxElevationM"
+    | "elevationProfile"
+    | "avgHr"
+    | "minHr"
+    | "maxHr"
+    | "calories"
+    | "elapsedDurationS"
+    | "maxSpeedMps"
+    | "avgCadence"
+    | "maxCadence"
+    | "trimmedMeters"
+  >
+> = {
+  "demo-swiss-oeschinensee": {
+    elevationLossM: 585,
+    minElevationM: 1578,
+    maxElevationM: 2012,
+    elevationProfile: [
+      1582, 1610, 1665, 1730, 1810, 1885, 1945, 1990, 2012, 2004, 1980, 1935,
+      1890, 1840, 1795, 1745, 1690, 1645, 1615, 1595, 1585, 1580, 1578, 1582,
+    ],
+    avgHr: 134,
+    minHr: 92,
+    maxHr: 168,
+    calories: 890,
+    elapsedDurationS: 13320,
+    maxSpeedMps: 1.92,
+    avgCadence: 108,
+    maxCadence: 124,
+    trimmedMeters: 0,
+  },
+  "demo-manhattan-walk": {
+    elevationLossM: 42,
+    minElevationM: 12,
+    maxElevationM: 38,
+    elevationProfile: [
+      15, 17, 19, 22, 24, 21, 18, 20, 26, 31, 35, 38, 34, 29, 25, 22, 19, 17,
+      15, 14, 13, 12, 14, 15,
+    ],
+    avgHr: 104,
+    minHr: 78,
+    maxHr: 126,
+    calories: 410,
+    elapsedDurationS: 7380,
+    maxSpeedMps: 1.75,
+    avgCadence: 114,
+    maxCadence: 128,
+    trimmedMeters: 150,
+  },
+  "demo-bangkok-queen-sirikit": {
+    elevationLossM: 14,
+    minElevationM: 4,
+    maxElevationM: 9,
+    elevationProfile: [
+      5, 6, 7, 6, 8, 9, 7, 6, 5, 7, 8, 9, 8, 6, 5, 6, 7, 8, 7, 6, 5, 4, 5, 5,
+    ],
+    avgHr: 156,
+    minHr: 118,
+    maxHr: 178,
+    calories: 465,
+    elapsedDurationS: 2100,
+    maxSpeedMps: 4.18,
+    avgCadence: 174,
+    maxCadence: 192,
+    trimmedMeters: 0,
+  },
+  "demo-gold-coast-tennis": {
+    elevationLossM: 0,
+    minElevationM: 6,
+    maxElevationM: 8,
+    elevationProfile: null,
+    avgHr: 141,
+    minHr: 98,
+    maxHr: 176,
+    calories: 685,
+    elapsedDurationS: 5760,
+    maxSpeedMps: 5.2,
+    avgCadence: null,
+    maxCadence: null,
+    trimmedMeters: 0,
+  },
+  "demo-tatra-ridge-hike": {
+    elevationLossM: 690,
+    minElevationM: 1395,
+    maxElevationM: 1860,
+    elevationProfile: [
+      1395, 1430, 1495, 1560, 1630, 1705, 1775, 1825, 1860, 1848, 1810, 1765,
+      1710, 1655, 1605, 1560, 1525, 1490, 1460, 1435, 1415, 1405, 1398, 1395,
+    ],
+    avgHr: 139,
+    minHr: 95,
+    maxHr: 172,
+    calories: 1040,
+    elapsedDurationS: 14580,
+    maxSpeedMps: 1.84,
+    avgCadence: 106,
+    maxCadence: 122,
+    trimmedMeters: 150,
+  },
+};
+
+const activities: ActivitySummary[] = RAW_DEMO_TRACKS.map((t) => {
+  const extras = DEMO_FIT_EXTRAS[t.id];
+  return {
+    id: t.id,
+    user: "demo",
+    name: t.name,
+    activityType: t.activityType,
+    country: t.country,
+    startTime: t.startTime,
+    distanceM: t.distanceM,
+    durationS: t.durationS,
+    elevationGainM: t.elevationGainM,
+    elevationLossM: extras?.elevationLossM ?? null,
+    minElevationM: extras?.minElevationM ?? null,
+    maxElevationM: extras?.maxElevationM ?? null,
+    elevationProfile: extras?.elevationProfile ?? null,
+    avgHr: extras?.avgHr ?? null,
+    minHr: extras?.minHr ?? null,
+    maxHr: extras?.maxHr ?? null,
+    calories: extras?.calories ?? null,
+    elapsedDurationS: extras?.elapsedDurationS ?? null,
+    maxSpeedMps: extras?.maxSpeedMps ?? null,
+    avgCadence: extras?.avgCadence ?? null,
+    maxCadence: extras?.maxCadence ?? null,
+    pointCount: t.coordinates.length,
+    trimmedMeters: extras?.trimmedMeters ?? 0,
+    visibility: "public",
+    bbox: computeBbox(t.coordinates),
+  };
+});
 
 export const DEMO_SUMMARY: DatasetSummary = {
   generatedAt: "2025-11-10T12:00:00Z",

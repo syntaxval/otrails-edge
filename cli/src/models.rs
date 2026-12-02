@@ -19,6 +19,30 @@ pub struct ActivitySummary {
     pub distance_m: f64,
     pub duration_s: f64,
     pub elevation_gain_m: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elevation_loss_m: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_elevation_m: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_elevation_m: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elevation_profile: Option<Vec<i32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avg_hr: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub min_hr: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_hr: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub calories: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub elapsed_duration_s: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_speed_mps: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub avg_cadence: Option<u16>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_cadence: Option<u16>,
     pub point_count: usize,
     pub trimmed_meters: f64,
     pub visibility: String,
