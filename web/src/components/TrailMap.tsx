@@ -126,9 +126,11 @@ function buildActivityPopupHtml(info: PopupActivityInfo): string {
   const countryBadge = countryCode
     ? `<span>${countryFlag(countryCode)} ${escapeHtml(formatCountryName(countryCode))}</span>`
     : "";
+  const elevRounded =
+    info.elevationGainM != null ? Math.round(info.elevationGainM) : 0;
   const elev =
-    info.elevationGainM != null && info.elevationGainM > 0
-      ? `<span style="display:inline-flex;align-items:center;gap:4px;" title="Elevation gain">${MOUNTAIN_ICON_SVG}<span>${Math.round(info.elevationGainM)} m</span></span>`
+    elevRounded !== 0
+      ? `<span style="display:inline-flex;align-items:center;gap:4px;" title="Elevation gain">${MOUNTAIN_ICON_SVG}<span>${elevRounded > 0 ? `+${elevRounded}` : elevRounded} m</span></span>`
       : "";
 
   return `
@@ -670,6 +672,18 @@ export function TrailMap({
       ensureOverlaysAndTerrain(map);
     });
 
+    // Keep the compact attribution control collapsed by default (still toggleable via the (i) icon)
+    const collapseAttribution = () => {
+      const attrib = containerRef.current?.querySelector<HTMLDetailsElement>(
+        "details.maplibregl-ctrl-attrib"
+      );
+      if (attrib) {
+        attrib.removeAttribute("open");
+        attrib.classList.remove("maplibregl-compact-show");
+      }
+    };
+    map.once("load", collapseAttribution);
+
     for (const hitLayer of ["tracks-hit", "live-tracks-hit"]) {
       map.on("mouseenter", hitLayer, () => {
         map.getCanvas().style.cursor = "pointer";
@@ -724,7 +738,10 @@ export function TrailMap({
         : null;
     resizeObserver?.observe(containerRef.current);
     window.visualViewport?.addEventListener("resize", handleResize);
-    const rafId = window.requestAnimationFrame(handleResize);
+    const rafId = window.requestAnimationFrame(() => {
+      handleResize();
+      collapseAttribution();
+    });
 
     return () => {
       window.cancelAnimationFrame(rafId);
