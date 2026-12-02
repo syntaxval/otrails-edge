@@ -128,6 +128,69 @@ export function formatDate(iso: string): string {
   });
 }
 
+export function formatTimeOfDay(iso: string): string | null {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return d.toLocaleTimeString(undefined, {
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+}
+
+export function formatSpeedOrPace(
+  distanceM: number,
+  durationS: number,
+  activityType: string
+): { label: string; value: string } | null {
+  if (!Number.isFinite(distanceM) || !Number.isFinite(durationS)) return null;
+  if (distanceM <= 0 || durationS <= 0) return null;
+
+  const km = distanceM / 1000;
+  const isRunning = activityType.toLowerCase().includes("running");
+
+  if (isRunning) {
+    const paceMinPerKm = durationS / 60 / km;
+    if (!Number.isFinite(paceMinPerKm) || paceMinPerKm <= 0 || paceMinPerKm > 60) {
+      return null;
+    }
+    let mins = Math.floor(paceMinPerKm);
+    let secs = Math.round((paceMinPerKm - mins) * 60);
+    if (secs === 60) {
+      mins += 1;
+      secs = 0;
+    }
+    return {
+      label: "Avg pace",
+      value: `${mins}:${String(secs).padStart(2, "0")} /km`,
+    };
+  }
+
+  const speedKmh = km / (durationS / 3600);
+  if (!Number.isFinite(speedKmh) || speedKmh <= 0) return null;
+  return {
+    label: "Avg speed",
+    value: `${speedKmh.toFixed(1)} km/h`,
+  };
+}
+
+export function formatClimbRate(
+  elevationGainM: number | null,
+  distanceM: number
+): string | null {
+  if (
+    elevationGainM == null ||
+    !Number.isFinite(elevationGainM) ||
+    elevationGainM <= 0 ||
+    distanceM < 500
+  ) {
+    return null;
+  }
+  const perKm = Math.round(elevationGainM / (distanceM / 1000));
+  if (perKm <= 0) return null;
+  return `${perKm} m/km`;
+}
+
 export function mergeBboxes(
   bboxes: [number, number, number, number][]
 ): [number, number, number, number] | null {

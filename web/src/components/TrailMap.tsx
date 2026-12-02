@@ -702,6 +702,8 @@ export function TrailMap({
         lastMapClickIdRef.current = id || null;
         latestPropsRef.current.onSelectActivity(id || null);
 
+        if (!compact) return;
+
         const html = buildActivityPopupHtml({
           activityType: String(p.activityType ?? "other"),
           name: String(p.name ?? "Activity"),
@@ -789,10 +791,10 @@ export function TrailMap({
     syncFiltersAndOpacity(map);
   }, [selectedSports, selectedCountries, selectedUsers, selectedActivityId]);
 
-  // Auto-open popup when an activity is selected (e.g. from sidebar or upload)
+  // Auto-open floating popup only in compact preview mode; full map uses docked TrackInfoCard
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
+    if (!map || !compact) return;
 
     if (!selectedActivity) {
       lastMapClickIdRef.current = null;
@@ -823,7 +825,7 @@ export function TrailMap({
       }
     });
     popupRef.current = popup;
-  }, [selectedActivity]);
+  }, [selectedActivity, compact]);
 
   // Toggle 3D terrain
   useEffect(() => {

@@ -5,6 +5,7 @@ import { AuthScreen, type AuthUser } from "./components/AuthScreen";
 import { MapControls } from "./components/MapControls";
 import { ShowcasePage } from "./components/ShowcasePage";
 import { Sidebar } from "./components/Sidebar";
+import { TrackInfoCard } from "./components/TrackInfoCard";
 import { type FlyTarget, TrailMap } from "./components/TrailMap";
 import { UploadTrackModal } from "./components/UploadTrackModal";
 import {
@@ -84,6 +85,7 @@ export function App() {
   const [selectedActivityId, setSelectedActivityId] = useState<string | null>(
     null
   );
+  const [infoCardDismissed, setInfoCardDismissed] = useState(false);
   const [flyTarget, setFlyTarget] = useState<FlyTarget | null>(null);
   const nonceRef = useRef(0);
 
@@ -279,10 +281,12 @@ export function App() {
 
     if (preset) {
       setSelectedActivityId(preset.id);
+      setInfoCardDismissed(false);
       setTerrain3d(false);
       window.setTimeout(() => flyTo(preset.bbox), 150);
     } else {
       setSelectedActivityId(null);
+      setInfoCardDismissed(false);
       setTerrain3d(false);
       window.setTimeout(() => flyTo(DEMO_SUMMARY.bbox), 150);
     }
@@ -346,15 +350,22 @@ export function App() {
   function handleSelectActivity(act: ActivitySummary) {
     if (selectedActivityId === act.id) {
       setSelectedActivityId(null);
+      setInfoCardDismissed(false);
       const visibleBbox = mergeBboxes(filteredActivities.map((a) => a.bbox));
       flyTo(visibleBbox ?? activeSummary?.bbox ?? null);
       return;
     }
     setSelectedActivityId(act.id);
+    setInfoCardDismissed(false);
     flyTo(act.bbox);
     if (window.innerWidth < 768) {
       setSidebarOpen(false);
     }
+  }
+
+  function handleMapSelectActivity(id: string | null) {
+    setSelectedActivityId(id);
+    setInfoCardDismissed(false);
   }
 
   function handleRecenter() {
@@ -403,7 +414,7 @@ export function App() {
         selectedActivityId={selectedActivityId}
         selectedActivity={selectedActivity}
         flyTarget={flyTarget}
-        onSelectActivity={setSelectedActivityId}
+        onSelectActivity={handleMapSelectActivity}
       />
 
       {isDemoMode && (
@@ -461,6 +472,14 @@ export function App() {
         onRecenter={handleRecenter}
       />
 
+      {selectedActivity && !infoCardDismissed && (
+        <TrackInfoCard
+          activity={selectedActivity}
+          onClose={() => setInfoCardDismissed(true)}
+          hideOnMobile={sidebarOpen}
+        />
+      )}
+
       {accountOpen && auth.user && (
         <AccountModal
           user={auth.user}
@@ -475,6 +494,7 @@ export function App() {
           onUploaded={(newId, bbox) => {
             setUploadOpen(false);
             setSelectedActivityId(newId);
+            setInfoCardDismissed(false);
             setDataVersion((v) => v + 1);
             flyTo(bbox);
           }}
