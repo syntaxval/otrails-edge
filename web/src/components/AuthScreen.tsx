@@ -46,6 +46,9 @@ export function AuthScreen({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
     setError(null);
     setSubmitting(true);
     try {

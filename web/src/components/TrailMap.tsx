@@ -715,7 +715,21 @@ export function TrailMap({
 
     mapRef.current = map;
 
+    const handleResize = () => {
+      map.resize();
+    };
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(handleResize)
+        : null;
+    resizeObserver?.observe(containerRef.current);
+    window.visualViewport?.addEventListener("resize", handleResize);
+    const rafId = window.requestAnimationFrame(handleResize);
+
     return () => {
+      window.cancelAnimationFrame(rafId);
+      resizeObserver?.disconnect();
+      window.visualViewport?.removeEventListener("resize", handleResize);
       popupRef.current?.remove();
       popupRef.current = null;
       styleReadyRef.current = false;
