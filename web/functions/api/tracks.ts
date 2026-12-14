@@ -11,6 +11,61 @@ const MAX_TRACK_FEATURE_BYTES = 512 * 1024;
 const MAX_LIVE_TRACKS_PER_USER = 2_000;
 const MAX_LIVE_TRACK_BYTES_PER_USER = 25 * 1024 * 1024;
 
+async function lookupCountryCode(
+  lat: number,
+  lon: number,
+  cache?: Map<string, string | null>
+): Promise<string | null> {
+  if (!Number.isFinite(lat) || !Number.isFinite(lon)) return null;
+  const key = `${lat.toFixed(1)},${lon.toFixed(1)}`;
+  if (cache?.has(key)) {
+    return cache.get(key) ?? null;
+  }
+
+  let code: string | null = null;
+  try {
+    const res = await fetch(
+      `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lon)}&localityLanguage=en`,
+      { signal: AbortSignal.timeout(3000) }
+    );
+    if (res.ok) {
+      const data = (await res.json()) as { countryCode?: string };
+      const candidate = data.countryCode?.trim().toUpperCase();
+      if (candidate && /^[A-Z]{2}$/.test(candidate)) {
+        code = candidate;
+      }
+    }
+  } catch {
+    // Fall through to Nominatim fallback
+  }
+
+  if (!code) {
+    try {
+      const res = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&zoom=3`,
+        {
+          headers: { "User-Agent": "otrails-edge/1.0" },
+          signal: AbortSignal.timeout(3000),
+        }
+      );
+      if (res.ok) {
+        const data = (await res.json()) as {
+          address?: { country_code?: string };
+        };
+        const candidate = data.address?.country_code?.trim().toUpperCase();
+        if (candidate && /^[A-Z]{2}$/.test(candidate)) {
+          code = candidate;
+        }
+      }
+    } catch {
+      // Non-fatal: leave country as null
+    }
+  }
+
+  cache?.set(key, code);
+  return code;
+}
+
 interface TrackSummaryInput {
   id: string;
   user?: string;
@@ -125,6 +180,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     string,
     {
       bbox: [number, number, number, number];
+      country: string | null;
       geometry: { type: "Point"; coordinates: [number, number] };
     }
   >();
@@ -144,6 +200,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
       try {
         const prevSummary = JSON.parse(row.summary_json) as {
           locationPinned?: boolean;
+          country?: string | null;
           bbox?: [number, number, number, number] | null;
         };
         const prevFeature = JSON.parse(row.feature_json) as {
@@ -158,6 +215,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
         ) {
           preservedPins.set(row.activity_id, {
             bbox: prevSummary.bbox,
+            country: prevSummary.country ?? null,
             geometry: {
               type: "Point",
               coordinates: [
@@ -174,6 +232,7 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
   }
 
   const encoder = new TextEncoder();
+  const countryCache = new Map<string, string | null>();
   const prepared: Array<{
     activityId: string;
     summaryJson: string;
@@ -192,16 +251,25 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
 
     const actId = String(item.summary.id);
     const preserved = !item.feature.geometry ? preservedPins.get(actId) : undefined;
+    const effectiveBbox = preserved ? preserved.bbox : (item.summary.bbox ?? null);
+    let country =
+      item.summary.country ?? (preserved ? preserved.country : null) ?? null;
+
+    if (!country && effectiveBbox && effectiveBbox.length === 4) {
+      const midLon = (effectiveBbox[0] + effectiveBbox[2]) / 2;
+      const midLat = (effectiveBbox[1] + effectiveBbox[3]) / 2;
+      country = await lookupCountryCode(midLat, midLon, countryCache);
+    }
 
     const summary = {
       ...item.summary,
       id: actId,
       user: user.username,
-      country: item.summary.country ?? null,
+      country,
       elevationGainM: item.summary.elevationGainM ?? null,
       trimmedMeters: item.summary.trimmedMeters ?? 0,
       visibility: item.summary.visibility ?? "private",
-      bbox: preserved ? preserved.bbox : (item.summary.bbox ?? null),
+      bbox: effectiveBbox,
       ...(preserved ? { locationPinned: true, pointCount: 1 } : {}),
     };
 
@@ -363,19 +431,24 @@ export async function onRequestPatch(context: PagesContext): Promise<Response> {
 
   if (clearing) {
     summary.bbox = null;
+    summary.country = null;
     summary.locationPinned = false;
     summary.pointCount = 0;
     feature.geometry = null;
+    feature.properties = { ...feature.properties, country: null };
   } else {
     const roundedLat = Math.round(lat * 1e6) / 1e6;
     const roundedLon = Math.round(lon * 1e6) / 1e6;
+    const country = await lookupCountryCode(roundedLat, roundedLon);
     summary.bbox = [roundedLon, roundedLat, roundedLon, roundedLat];
+    summary.country = country;
     summary.locationPinned = true;
     summary.pointCount = 1;
     feature.geometry = {
       type: "Point",
       coordinates: [roundedLon, roundedLat],
     };
+    feature.properties = { ...feature.properties, country };
   }
 
   await db
@@ -391,6 +464,7 @@ export async function onRequestPatch(context: PagesContext): Promise<Response> {
     ok: true,
     id,
     bbox: summary.bbox,
+    country: summary.country ?? null,
     locationPinned: Boolean(summary.locationPinned),
   });
 }
