@@ -1,4 +1,6 @@
 import {
+  AlertCircle,
+  CheckCircle2,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -6,6 +8,7 @@ import {
   ExternalLink,
   Globe,
   Plus,
+  RefreshCw,
   Search,
   User,
   X,
@@ -22,6 +25,18 @@ import {
   formatSportLabel,
   getSportColor,
 } from "../types";
+
+export interface GarminSyncState {
+  phase:
+    | "idle"
+    | "dispatching"
+    | "queued"
+    | "in_progress"
+    | "success"
+    | "error";
+  message: string | null;
+  runUrl: string | null;
+}
 
 interface SidebarProps {
   open: boolean;
@@ -43,6 +58,9 @@ interface SidebarProps {
   currentUser: AuthUser | null;
   onOpenAccount: () => void;
   onOpenUpload: () => void;
+  garminSync?: GarminSyncState;
+  onTriggerGarminSync?: () => void;
+  onDismissGarminSync?: () => void;
 }
 
 export function Sidebar({
@@ -65,7 +83,14 @@ export function Sidebar({
   currentUser,
   onOpenAccount,
   onOpenUpload,
+  garminSync,
+  onTriggerGarminSync,
+  onDismissGarminSync,
 }: SidebarProps) {
+  const isGarminSyncing =
+    garminSync?.phase === "dispatching" ||
+    garminSync?.phase === "queued" ||
+    garminSync?.phase === "in_progress";
   const hasFilters =
     selectedSports.length > 0 ||
     selectedCountries.length > 0 ||
@@ -166,6 +191,24 @@ export function Sidebar({
         </div>
         {currentUser && (
           <div className="flex items-center gap-1.5">
+            {currentUser.isAdmin && onTriggerGarminSync && (
+              <button
+                type="button"
+                onClick={onTriggerGarminSync}
+                disabled={isGarminSyncing}
+                title={
+                  isGarminSyncing
+                    ? "Garmin sync in progress…"
+                    : "Sync recent Garmin tracks now"
+                }
+                aria-label="Sync recent Garmin tracks now"
+                className="inline-flex items-center justify-center rounded-lg bg-sky-500/20 p-1.5 text-sky-300 ring-1 ring-sky-500/40 transition hover:bg-sky-500/30 disabled:cursor-wait disabled:opacity-70"
+              >
+                <RefreshCw
+                  className={`h-3.5 w-3.5 ${isGarminSyncing ? "animate-spin" : ""}`}
+                />
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenUpload}
@@ -195,6 +238,50 @@ export function Sidebar({
           <ChevronDown className="h-4 w-4 md:hidden" />
         </button>
       </div>
+
+      {/* Garmin Sync Status Banner */}
+      {garminSync && garminSync.phase !== "idle" && garminSync.message && (
+        <div
+          className={`flex items-center gap-2 border-b px-4 py-2 text-[11px] ${
+            garminSync.phase === "error"
+              ? "border-rose-500/30 bg-rose-950/50 text-rose-200"
+              : garminSync.phase === "success"
+                ? "border-emerald-500/30 bg-emerald-950/50 text-emerald-200"
+                : "border-sky-500/30 bg-sky-950/40 text-sky-200"
+          }`}
+        >
+          {garminSync.phase === "error" ? (
+            <AlertCircle className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+          ) : garminSync.phase === "success" ? (
+            <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+          ) : (
+            <RefreshCw className="h-3.5 w-3.5 shrink-0 animate-spin text-sky-400" />
+          )}
+          <span className="min-w-0 flex-1 truncate">{garminSync.message}</span>
+          {garminSync.runUrl && (
+            <a
+              href={garminSync.runUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex shrink-0 items-center gap-0.5 underline opacity-85 hover:opacity-100"
+            >
+              Log
+              <ExternalLink className="h-2.5 w-2.5" />
+            </a>
+          )}
+          {(garminSync.phase === "success" || garminSync.phase === "error") &&
+            onDismissGarminSync && (
+              <button
+                type="button"
+                onClick={onDismissGarminSync}
+                aria-label="Dismiss sync status"
+                className="shrink-0 rounded p-0.5 opacity-70 transition hover:opacity-100"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+        </div>
+      )}
 
       {/* Scrollable body on mobile so filters + list stay comfortable; fixed filters + scrollable list on desktop */}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:overflow-hidden">

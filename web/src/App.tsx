@@ -4,7 +4,7 @@ import { AccountModal } from "./components/AccountModal";
 import { AuthScreen, type AuthUser } from "./components/AuthScreen";
 import { MapControls } from "./components/MapControls";
 import { ShowcasePage } from "./components/ShowcasePage";
-import { Sidebar } from "./components/Sidebar";
+import { Sidebar, type GarminSyncState } from "./components/Sidebar";
 import { TrackInfoCard } from "./components/TrackInfoCard";
 import { type FlyTarget, TrailMap } from "./components/TrailMap";
 import { UploadTrackModal } from "./components/UploadTrackModal";
@@ -65,6 +65,13 @@ export function App() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [uploadOpen, setUploadOpen] = useState(false);
   const [dataVersion, setDataVersion] = useState(0);
+  const [garminSync, setGarminSync] = useState<GarminSyncState>({
+    phase: "idle",
+    message: null,
+    runUrl: null,
+  });
+  const syncPollRef = useRef<number | null>(null);
+  const syncClearRef = useRef<number | null>(null);
   const [liveTracksGeoJson, setLiveTracksGeoJson] =
     useState<LiveTracksGeoJson | null>(null);
   const [livePointsGeoJson, setLivePointsGeoJson] =
@@ -93,6 +100,162 @@ export function App() {
     if (!bbox) return;
     nonceRef.current += 1;
     setFlyTarget({ bbox, nonce: nonceRef.current });
+  }
+
+  useEffect(() => {
+    return () => {
+      if (syncPollRef.current !== null) window.clearInterval(syncPollRef.current);
+      if (syncClearRef.current !== null) window.clearTimeout(syncClearRef.current);
+    };
+  }, []);
+
+  function clearSyncTimers() {
+    if (syncPollRef.current !== null) {
+      window.clearInterval(syncPollRef.current);
+      syncPollRef.current = null;
+    }
+    if (syncClearRef.current !== null) {
+      window.clearTimeout(syncClearRef.current);
+      syncClearRef.current = null;
+    }
+  }
+
+  function handleDismissGarminSync() {
+    clearSyncTimers();
+    setGarminSync({ phase: "idle", message: null, runUrl: null });
+  }
+
+  async function handleTriggerGarminSync() {
+    if (
+      garminSync.phase === "dispatching" ||
+      garminSync.phase === "queued" ||
+      garminSync.phase === "in_progress"
+    ) {
+      return;
+    }
+
+    clearSyncTimers();
+    setGarminSync({
+      phase: "dispatching",
+      message: "Starting Garmin sync…",
+      runUrl: null,
+    });
+
+    try {
+      const res = await fetch("/api/garmin-sync", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ days: 14, trimMeters: 150 }),
+      });
+
+      const body = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        dispatchedAt?: string;
+      };
+
+      if (!res.ok) {
+        setGarminSync({
+          phase: "error",
+          message: body.error ?? `Sync failed (HTTP ${res.status})`,
+          runUrl: null,
+        });
+        return;
+      }
+
+      const dispatchedMs = Date.parse(body.dispatchedAt ?? "") || Date.now();
+      setGarminSync({
+        phase: "queued",
+        message: "Garmin sync queued…",
+        runUrl: null,
+      });
+
+      let attempts = 0;
+      const maxAttempts = 45;
+
+      const pollOnce = async () => {
+        attempts += 1;
+        try {
+          const statusRes = await fetch("/api/garmin-sync");
+          if (!statusRes.ok) {
+            if (attempts >= maxAttempts) {
+              clearSyncTimers();
+              setGarminSync({
+                phase: "error",
+                message: "Timed out checking sync status",
+                runUrl: null,
+              });
+            }
+            return;
+          }
+
+          const statusData = (await statusRes.json()) as {
+            latestRun?: {
+              id: number;
+              status: string;
+              conclusion: string | null;
+              createdAt: string;
+              htmlUrl: string;
+            } | null;
+          };
+
+          const run = statusData.latestRun;
+          if (run && Date.parse(run.createdAt) >= dispatchedMs - 15_000) {
+            if (run.status === "completed") {
+              clearSyncTimers();
+              if (run.conclusion === "success") {
+                setDataVersion((v) => v + 1);
+                setGarminSync({
+                  phase: "success",
+                  message: "Garmin tracks synced!",
+                  runUrl: run.htmlUrl,
+                });
+                syncClearRef.current = window.setTimeout(() => {
+                  setGarminSync({ phase: "idle", message: null, runUrl: null });
+                }, 8000);
+              } else {
+                setGarminSync({
+                  phase: "error",
+                  message: `Sync failed (${run.conclusion ?? "error"})`,
+                  runUrl: run.htmlUrl,
+                });
+              }
+              return;
+            }
+
+            setGarminSync({
+              phase: run.status === "in_progress" ? "in_progress" : "queued",
+              message:
+                run.status === "in_progress"
+                  ? "Syncing Garmin tracks…"
+                  : "Garmin sync queued…",
+              runUrl: run.htmlUrl,
+            });
+          }
+        } catch {
+          // Transient polling error — retry on next tick
+        }
+
+        if (attempts >= maxAttempts) {
+          clearSyncTimers();
+          setGarminSync((prev) => ({
+            phase: "error",
+            message: "Sync is still running — check GitHub Actions",
+            runUrl: prev.runUrl,
+          }));
+        }
+      };
+
+      syncPollRef.current = window.setInterval(() => {
+        void pollOnce();
+      }, 4000);
+    } catch (err) {
+      setGarminSync({
+        phase: "error",
+        message:
+          err instanceof Error ? err.message : "Failed to start Garmin sync",
+        runUrl: null,
+      });
+    }
   }
 
   // Detect D1 multi-user mode vs local/static mode
@@ -461,6 +624,9 @@ export function App() {
         currentUser={auth.user}
         onOpenAccount={() => setAccountOpen(true)}
         onOpenUpload={() => setUploadOpen(true)}
+        garminSync={garminSync}
+        onTriggerGarminSync={() => void handleTriggerGarminSync()}
+        onDismissGarminSync={handleDismissGarminSync}
       />
 
       <MapControls

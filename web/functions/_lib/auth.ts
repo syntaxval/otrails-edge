@@ -22,6 +22,8 @@ export interface Env {
   RESEND_API_KEY?: string;
   NOTIFY_EMAIL?: string;
   NOTIFY_FROM?: string;
+  GITHUB_SYNC_TOKEN?: string;
+  GITHUB_REPO?: string;
 }
 
 export interface PagesContext {
