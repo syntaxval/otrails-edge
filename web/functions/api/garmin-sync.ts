@@ -8,7 +8,7 @@ const DEFAULT_REPO = "syntaxval/otrails-edge";
 const WORKFLOW_FILE = "garmin-sync.yml";
 const DEFAULT_REF = "main";
 const DEFAULT_DAYS = 14;
-const DEFAULT_TRIM_METERS = 150;
+const DEFAULT_TRIM_METERS = 0;
 
 interface GitHubWorkflowRun {
   id: number;

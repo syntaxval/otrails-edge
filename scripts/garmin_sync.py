@@ -80,7 +80,7 @@ def main() -> int:
     pat = os.environ.get("OTRAILS_PAT", "").strip()
     base_url = os.environ.get("OTRAILS_URL", DEFAULT_URL).strip().rstrip("/")
     sync_days = int(os.environ.get("SYNC_DAYS", "14"))
-    trim_meters = float(os.environ.get("TRIM_METERS", "150"))
+    trim_meters = float(os.environ.get("TRIM_METERS", "0"))
 
     if not email or not password or not pat:
         print(

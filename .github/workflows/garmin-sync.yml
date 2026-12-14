@@ -13,7 +13,7 @@ on:
       trim_meters:
         description: "Meters to trim from start and end of each track"
         required: false
-        default: "150"
+        default: "0"
 
 jobs:
   sync:
@@ -33,5 +33,5 @@ jobs:
           OTRAILS_PAT: ${{ secrets.OTRAILS_PAT }}
           OTRAILS_URL: ${{ vars.OTRAILS_URL || 'https://otrails-edge.pages.dev' }}
           SYNC_DAYS: ${{ github.event.inputs.days || '14' }}
-          TRIM_METERS: ${{ github.event.inputs.trim_meters || '150' }}
+          TRIM_METERS: ${{ github.event.inputs.trim_meters || '0' }}
         run: python scripts/garmin_sync.py

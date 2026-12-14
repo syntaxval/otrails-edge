@@ -145,7 +145,7 @@ export function App() {
       const res = await fetch("/api/garmin-sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ days: 14, trimMeters: 150 }),
+        body: JSON.stringify({ days: 14, trimMeters: 0 }),
       });
 
       const body = (await res.json().catch(() => ({}))) as {
