@@ -106,6 +106,11 @@ export function App() {
   }
 
   useEffect(() => {
+    setPickingLocation(false);
+    setPinError(null);
+  }, [selectedActivityId]);
+
+  useEffect(() => {
     return () => {
       if (syncPollRef.current !== null) window.clearInterval(syncPollRef.current);
       if (syncClearRef.current !== null) window.clearTimeout(syncClearRef.current);
@@ -558,11 +563,6 @@ export function App() {
     setAnonView("showcase");
     setAuth((prev) => ({ ...prev, user: null }));
   }
-
-  useEffect(() => {
-    setPickingLocation(false);
-    setPinError(null);
-  }, [selectedActivityId]);
 
   async function handleSavePinnedLocation(lat: number, lon: number) {
     if (!selectedActivityId || pinningLocation) return;
