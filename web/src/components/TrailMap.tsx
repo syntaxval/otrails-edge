@@ -35,6 +35,8 @@ interface TrailMapProps {
   selectedActivity?: ActivitySummary | null;
   flyTarget: FlyTarget | null;
   onSelectActivity: (id: string | null) => void;
+  pickingLocation?: boolean;
+  onPickLocation?: (lat: number, lon: number) => void;
   scrollZoom?: boolean;
   compact?: boolean;
 }
@@ -156,13 +158,15 @@ function buildActivityPopupHtml(info: PopupActivityInfo): string {
 function getActivityPopupAnchor(
   activity: ActivitySummary,
   liveTracksGeoJson: LiveTracksGeoJson | null
-): [number, number] {
+): [number, number] | null {
   const feature = liveTracksGeoJson?.features.find(
     (f) => String(f.properties?.id ?? "") === activity.id
   );
   if (feature) {
     const geom = feature.geometry;
-    if (geom.type === "LineString" && geom.coordinates.length > 0) {
+    if (geom.type === "Point" && geom.coordinates.length >= 2) {
+      return [Number(geom.coordinates[0]), Number(geom.coordinates[1])];
+    } else if (geom.type === "LineString" && geom.coordinates.length > 0) {
       const mid = geom.coordinates[Math.floor(geom.coordinates.length / 2)] as number[];
       if (mid.length >= 2) return [mid[0], mid[1]];
     } else if (geom.type === "MultiLineString" && geom.coordinates.length > 0) {
@@ -173,6 +177,7 @@ function getActivityPopupAnchor(
       }
     }
   }
+  if (!activity.bbox) return null;
   const [minLon, minLat, maxLon, maxLat] = activity.bbox;
   return [(minLon + maxLon) / 2, (minLat + maxLat) / 2];
 }
@@ -229,6 +234,8 @@ export function TrailMap({
   selectedActivity = null,
   flyTarget,
   onSelectActivity,
+  pickingLocation = false,
+  onPickLocation,
   scrollZoom = true,
   compact = false,
 }: TrailMapProps) {
@@ -248,6 +255,8 @@ export function TrailMap({
     selectedUsers,
     selectedActivityId,
     onSelectActivity,
+    pickingLocation,
+    onPickLocation,
   });
   latestPropsRef.current = {
     tilesBaseUrl,
@@ -259,6 +268,8 @@ export function TrailMap({
     selectedUsers,
     selectedActivityId,
     onSelectActivity,
+    pickingLocation,
+    onPickLocation,
   };
 
   function syncFiltersAndOpacity(map: maplibregl.Map) {
@@ -298,6 +309,26 @@ export function TrailMap({
       if (map.getLayer(id)) {
         map.setFilter(id, selectedFilter);
       }
+    }
+    if (map.getLayer("live-point-activities")) {
+      const pointFilter = (
+        filter
+          ? ["all", ["==", ["geometry-type"], "Point"], filter]
+          : ["==", ["geometry-type"], "Point"]
+      ) as maplibregl.FilterSpecification;
+      map.setFilter("live-point-activities", pointFilter);
+      map.setPaintProperty(
+        "live-point-activities",
+        "circle-opacity",
+        actId ? 0.5 : 0.92
+      );
+    }
+    if (map.getLayer("live-point-activities-selected")) {
+      map.setFilter("live-point-activities-selected", [
+        "all",
+        ["==", ["geometry-type"], "Point"],
+        ["==", ["get", "id"], actId ?? ""],
+      ]);
     }
     for (const id of ["tracks-line", "live-tracks-line"]) {
       if (map.getLayer(id)) {
@@ -448,6 +479,58 @@ export function TrailMap({
           "line-width": 16,
         },
       });
+
+      map.addLayer({
+        id: "live-point-activities",
+        type: "circle",
+        source: "live-tracks",
+        filter: ["==", ["geometry-type"], "Point"],
+        paint: {
+          "circle-radius": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            4,
+            5,
+            10,
+            7,
+            15,
+            9,
+          ],
+          "circle-color": buildColorExpression(),
+          "circle-opacity": 0.92,
+          "circle-stroke-color": "#0f172a",
+          "circle-stroke-width": 2,
+        },
+      });
+
+      map.addLayer({
+        id: "live-point-activities-selected",
+        type: "circle",
+        source: "live-tracks",
+        filter: [
+          "all",
+          ["==", ["geometry-type"], "Point"],
+          ["==", ["get", "id"], ""],
+        ],
+        paint: {
+          "circle-radius": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            4,
+            7,
+            10,
+            9,
+            15,
+            12,
+          ],
+          "circle-color": TRACK_STYLE.selectedColor,
+          "circle-opacity": 1,
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 2.5,
+        },
+      });
     }
 
     // Incremental live_tracks GeoJSON source (from weekly Garmin sync or browser upload)
@@ -515,6 +598,58 @@ export function TrailMap({
           "line-color": "#ffffff",
           "line-opacity": 0,
           "line-width": 16,
+        },
+      });
+
+      map.addLayer({
+        id: "live-point-activities",
+        type: "circle",
+        source: "live-tracks",
+        filter: ["==", ["geometry-type"], "Point"],
+        paint: {
+          "circle-radius": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            4,
+            5,
+            10,
+            7,
+            15,
+            9,
+          ],
+          "circle-color": buildColorExpression(),
+          "circle-opacity": 0.92,
+          "circle-stroke-color": "#0f172a",
+          "circle-stroke-width": 2,
+        },
+      });
+
+      map.addLayer({
+        id: "live-point-activities-selected",
+        type: "circle",
+        source: "live-tracks",
+        filter: [
+          "all",
+          ["==", ["geometry-type"], "Point"],
+          ["==", ["get", "id"], ""],
+        ],
+        paint: {
+          "circle-radius": [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            4,
+            7,
+            10,
+            9,
+            15,
+            12,
+          ],
+          "circle-color": TRACK_STYLE.selectedColor,
+          "circle-opacity": 1,
+          "circle-stroke-color": "#ffffff",
+          "circle-stroke-width": 2.5,
         },
       });
     }
@@ -684,16 +819,31 @@ export function TrailMap({
     };
     map.once("load", collapseAttribution);
 
-    for (const hitLayer of ["tracks-hit", "live-tracks-hit"]) {
+    map.on("click", (e) => {
+      if (latestPropsRef.current.pickingLocation) {
+        latestPropsRef.current.onPickLocation?.(e.lngLat.lat, e.lngLat.lng);
+      }
+    });
+
+    for (const hitLayer of [
+      "tracks-hit",
+      "live-tracks-hit",
+      "live-point-activities",
+    ]) {
       map.on("mouseenter", hitLayer, () => {
-        map.getCanvas().style.cursor = "pointer";
+        if (!latestPropsRef.current.pickingLocation) {
+          map.getCanvas().style.cursor = "pointer";
+        }
       });
 
       map.on("mouseleave", hitLayer, () => {
-        map.getCanvas().style.cursor = "";
+        map.getCanvas().style.cursor = latestPropsRef.current.pickingLocation
+          ? "crosshair"
+          : "";
       });
 
       map.on("click", hitLayer, (e) => {
+        if (latestPropsRef.current.pickingLocation) return;
         const feature = e.features?.[0];
         if (!feature?.properties) return;
 
@@ -812,6 +962,7 @@ export function TrailMap({
       selectedActivity,
       latestPropsRef.current.liveTracksGeoJson
     );
+    if (!anchor) return;
     const html = buildActivityPopupHtml(selectedActivity);
 
     popupRef.current?.remove();
@@ -826,6 +977,13 @@ export function TrailMap({
     });
     popupRef.current = popup;
   }, [selectedActivity, compact]);
+
+  // Update cursor when picking a pin location on the map
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    map.getCanvas().style.cursor = pickingLocation ? "crosshair" : "";
+  }, [pickingLocation]);
 
   // Toggle 3D terrain
   useEffect(() => {

@@ -24,7 +24,8 @@ interface TrackSummaryInput {
   pointCount: number;
   trimmedMeters?: number;
   visibility?: string;
-  bbox: [number, number, number, number];
+  bbox: [number, number, number, number] | null;
+  locationPinned?: boolean;
 }
 
 interface TrackUpsertItem {
@@ -33,9 +34,9 @@ interface TrackUpsertItem {
     type: "Feature";
     properties: Record<string, unknown>;
     geometry: {
-      type: "LineString" | "MultiLineString";
+      type: "LineString" | "MultiLineString" | "Point";
       coordinates: unknown;
-    };
+    } | null;
   };
 }
 
@@ -61,12 +62,12 @@ export async function onRequestGet(context: PagesContext): Promise<Response> {
     const features = results
       .map((r) => {
         try {
-          return JSON.parse(r.feature_json) as unknown;
+          return JSON.parse(r.feature_json) as { geometry?: unknown } | null;
         } catch {
           return null;
         }
       })
-      .filter(Boolean);
+      .filter((f): f is { geometry: unknown } => Boolean(f && f.geometry));
 
     return jsonResponse({
       type: "FeatureCollection",
@@ -116,6 +117,62 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     );
   }
 
+  // Preserve manually pinned locations when a non-GPS activity is re-synced
+  const nonGpsIds = tracks
+    .filter((t) => t?.summary?.id && !t?.feature?.geometry)
+    .map((t) => String(t.summary.id));
+  const preservedPins = new Map<
+    string,
+    {
+      bbox: [number, number, number, number];
+      geometry: { type: "Point"; coordinates: [number, number] };
+    }
+  >();
+
+  if (nonGpsIds.length > 0) {
+    const placeholders = nonGpsIds.map(() => "?").join(", ");
+    const { results: existingRows } = await db
+      .prepare(
+        `SELECT activity_id, summary_json, feature_json
+         FROM live_tracks
+         WHERE user_id = ? AND activity_id IN (${placeholders})`
+      )
+      .bind(user.id, ...nonGpsIds)
+      .all<{ activity_id: string; summary_json: string; feature_json: string }>();
+
+    for (const row of existingRows) {
+      try {
+        const prevSummary = JSON.parse(row.summary_json) as {
+          locationPinned?: boolean;
+          bbox?: [number, number, number, number] | null;
+        };
+        const prevFeature = JSON.parse(row.feature_json) as {
+          geometry?: { type?: string; coordinates?: unknown } | null;
+        };
+        if (
+          prevSummary.locationPinned &&
+          prevSummary.bbox &&
+          prevFeature.geometry?.type === "Point" &&
+          Array.isArray(prevFeature.geometry.coordinates) &&
+          prevFeature.geometry.coordinates.length >= 2
+        ) {
+          preservedPins.set(row.activity_id, {
+            bbox: prevSummary.bbox,
+            geometry: {
+              type: "Point",
+              coordinates: [
+                Number(prevFeature.geometry.coordinates[0]),
+                Number(prevFeature.geometry.coordinates[1]),
+              ],
+            },
+          });
+        }
+      } catch {
+        // Ignore malformed existing rows
+      }
+    }
+  }
+
   const encoder = new TextEncoder();
   const prepared: Array<{
     activityId: string;
@@ -126,24 +183,31 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
 
   for (let i = 0; i < tracks.length; i++) {
     const item = tracks[i];
-    if (!item?.summary?.id || !item?.feature?.geometry) {
+    if (!item?.summary?.id || !item?.feature) {
       return jsonResponse(
-        { error: "Each track must include summary.id and feature.geometry" },
+        { error: "Each track must include summary.id and feature" },
         400
       );
     }
 
+    const actId = String(item.summary.id);
+    const preserved = !item.feature.geometry ? preservedPins.get(actId) : undefined;
+
     const summary = {
       ...item.summary,
+      id: actId,
       user: user.username,
       country: item.summary.country ?? null,
       elevationGainM: item.summary.elevationGainM ?? null,
       trimmedMeters: item.summary.trimmedMeters ?? 0,
       visibility: item.summary.visibility ?? "private",
+      bbox: preserved ? preserved.bbox : (item.summary.bbox ?? null),
+      ...(preserved ? { locationPinned: true, pointCount: 1 } : {}),
     };
 
     const feature = {
       ...item.feature,
+      geometry: preserved ? preserved.geometry : (item.feature.geometry ?? null),
       properties: {
         ...item.feature.properties,
         id: summary.id,
@@ -237,6 +301,98 @@ export async function onRequestPost(context: PagesContext): Promise<Response> {
     },
     201
   );
+}
+
+/**
+ * PATCH /api/tracks
+ * Pins or clears a manual Point location on a live_tracks entry (e.g. indoor pool swim).
+ * Body: { id: string, lat: number | null, lon: number | null }
+ */
+export async function onRequestPatch(context: PagesContext): Promise<Response> {
+  const db = context.env.DB;
+  if (!db) return jsonResponse({ error: "D1 database not configured" }, 503);
+
+  const user = await getAuthenticatedUser(db, context.request);
+  if (!user) return jsonResponse({ error: "Unauthorized" }, 401);
+
+  let body: { id?: string; lat?: number | null; lon?: number | null };
+  try {
+    body = (await context.request.json()) as typeof body;
+  } catch {
+    return jsonResponse({ error: "Invalid JSON body" }, 400);
+  }
+
+  const id = typeof body.id === "string" ? body.id.trim() : "";
+  if (!id) return jsonResponse({ error: "id is required" }, 400);
+
+  const clearing = body.lat === null && body.lon === null;
+  const lat = typeof body.lat === "number" ? body.lat : NaN;
+  const lon = typeof body.lon === "number" ? body.lon : NaN;
+  if (
+    !clearing &&
+    (!Number.isFinite(lat) ||
+      !Number.isFinite(lon) ||
+      lat < -90 ||
+      lat > 90 ||
+      lon < -180 ||
+      lon > 180)
+  ) {
+    return jsonResponse(
+      { error: "Valid lat (-90..90) and lon (-180..180) are required" },
+      400
+    );
+  }
+
+  const row = await db
+    .prepare(
+      "SELECT summary_json, feature_json FROM live_tracks WHERE user_id = ? AND activity_id = ?"
+    )
+    .bind(user.id, id)
+    .first<{ summary_json: string; feature_json: string }>();
+
+  if (!row) {
+    return jsonResponse({ error: "Track not found in live tracks" }, 404);
+  }
+
+  const summary = JSON.parse(row.summary_json) as Record<string, unknown>;
+  const feature = JSON.parse(row.feature_json) as {
+    type: "Feature";
+    properties: Record<string, unknown>;
+    geometry: unknown;
+  };
+
+  if (clearing) {
+    summary.bbox = null;
+    summary.locationPinned = false;
+    summary.pointCount = 0;
+    feature.geometry = null;
+  } else {
+    const roundedLat = Math.round(lat * 1e6) / 1e6;
+    const roundedLon = Math.round(lon * 1e6) / 1e6;
+    summary.bbox = [roundedLon, roundedLat, roundedLon, roundedLat];
+    summary.locationPinned = true;
+    summary.pointCount = 1;
+    feature.geometry = {
+      type: "Point",
+      coordinates: [roundedLon, roundedLat],
+    };
+  }
+
+  await db
+    .prepare(
+      `UPDATE live_tracks
+       SET summary_json = ?, feature_json = ?
+       WHERE user_id = ? AND activity_id = ?`
+    )
+    .bind(JSON.stringify(summary), JSON.stringify(feature), user.id, id)
+    .run();
+
+  return jsonResponse({
+    ok: true,
+    id,
+    bbox: summary.bbox,
+    locationPinned: Boolean(summary.locationPinned),
+  });
 }
 
 /**

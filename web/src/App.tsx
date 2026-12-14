@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeft, Sparkles } from "lucide-react";
+import { ArrowLeft, MapPin, Sparkles } from "lucide-react";
 import { AccountModal } from "./components/AccountModal";
 import { AuthScreen, type AuthUser } from "./components/AuthScreen";
 import { MapControls } from "./components/MapControls";
@@ -93,6 +93,9 @@ export function App() {
     null
   );
   const [infoCardDismissed, setInfoCardDismissed] = useState(false);
+  const [pickingLocation, setPickingLocation] = useState(false);
+  const [pinningLocation, setPinningLocation] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
   const [flyTarget, setFlyTarget] = useState<FlyTarget | null>(null);
   const nonceRef = useRef(0);
 
@@ -556,6 +559,43 @@ export function App() {
     setAuth((prev) => ({ ...prev, user: null }));
   }
 
+  useEffect(() => {
+    setPickingLocation(false);
+    setPinError(null);
+  }, [selectedActivityId]);
+
+  async function handleSavePinnedLocation(lat: number, lon: number) {
+    if (!selectedActivityId || pinningLocation) return;
+    setPinningLocation(true);
+    setPinError(null);
+    try {
+      const res = await fetch("/api/tracks", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: selectedActivityId, lat, lon }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        error?: string;
+        bbox?: [number, number, number, number] | null;
+      };
+      if (!res.ok) {
+        setPinError(data.error ?? `Failed to save pin (HTTP ${res.status})`);
+        return;
+      }
+      setPickingLocation(false);
+      setDataVersion((v) => v + 1);
+      if (data.bbox) {
+        flyTo(data.bbox);
+      }
+    } catch (err) {
+      setPinError(
+        err instanceof Error ? err.message : "Failed to save location"
+      );
+    } finally {
+      setPinningLocation(false);
+    }
+  }
+
   const tilesBaseUrl = isDemoMode
     ? null
     : auth.mode === "d1"
@@ -578,7 +618,25 @@ export function App() {
         selectedActivity={selectedActivity}
         flyTarget={flyTarget}
         onSelectActivity={handleMapSelectActivity}
+        pickingLocation={pickingLocation}
+        onPickLocation={(lat, lon) => void handleSavePinnedLocation(lat, lon)}
       />
+
+      {pickingLocation && selectedActivity && (
+        <div className="fixed top-4 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2.5 rounded-full border border-cyan-500/50 bg-slate-900/95 px-4 py-2 text-xs text-cyan-100 shadow-2xl backdrop-blur-md">
+          <MapPin className="h-3.5 w-3.5 shrink-0 text-cyan-400" />
+          <span className="truncate max-w-[16rem] sm:max-w-xs">
+            Click map to pin <strong>{selectedActivity.name}</strong>
+          </span>
+          <button
+            type="button"
+            onClick={() => setPickingLocation(false)}
+            className="rounded-full bg-slate-800 px-2 py-0.5 text-[11px] text-slate-300 transition hover:bg-slate-700 hover:text-white"
+          >
+            Cancel
+          </button>
+        </div>
+      )}
 
       {isDemoMode && (
         <div
@@ -641,8 +699,26 @@ export function App() {
       {selectedActivity && !infoCardDismissed && (
         <TrackInfoCard
           activity={selectedActivity}
-          onClose={() => setInfoCardDismissed(true)}
+          onClose={() => {
+            setPickingLocation(false);
+            setInfoCardDismissed(true);
+          }}
           hideOnMobile={sidebarOpen}
+          canPinLocation={auth.mode === "d1" && Boolean(auth.user)}
+          pickingLocation={pickingLocation}
+          pinningLocation={pinningLocation}
+          pinError={pinError}
+          onStartPickLocation={() => {
+            setPinError(null);
+            setPickingLocation(true);
+          }}
+          onCancelPickLocation={() => {
+            setPinError(null);
+            setPickingLocation(false);
+          }}
+          onSaveLocation={(lat, lon) =>
+            void handleSavePinnedLocation(lat, lon)
+          }
         />
       )}
 

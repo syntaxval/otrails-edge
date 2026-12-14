@@ -23,7 +23,8 @@ export interface ActivitySummary {
   pointCount: number;
   trimmedMeters: number;
   visibility: string;
-  bbox: [number, number, number, number];
+  bbox: [number, number, number, number] | null;
+  locationPinned?: boolean;
 }
 
 export interface DatasetSummary {
@@ -44,8 +45,8 @@ export interface LiveTracksGeoJson {
     type: "Feature";
     properties: Record<string, unknown>;
     geometry: {
-      type: "LineString" | "MultiLineString";
-      coordinates: number[][] | number[][][];
+      type: "LineString" | "MultiLineString" | "Point";
+      coordinates: number[] | number[][] | number[][][];
     };
   }[];
 }
@@ -76,6 +77,9 @@ export const SPORT_COLORS: Record<string, string> = {
   hiking: "#a855f7",
   cycling: "#38bdf8",
   mountain_biking: "#0ea5e9",
+  lap_swimming: "#06b6d4",
+  open_water_swimming: "#0284c7",
+  swimming: "#06b6d4",
   tennis_v2: "#eab308",
   flight: "#ec4899",
 };
@@ -219,12 +223,15 @@ export function formatAltitude(meters: number): string {
 }
 
 export function mergeBboxes(
-  bboxes: [number, number, number, number][]
+  bboxes: ([number, number, number, number] | null | undefined)[]
 ): [number, number, number, number] | null {
-  if (bboxes.length === 0) return null;
-  let [minLon, minLat, maxLon, maxLat] = bboxes[0];
-  for (let i = 1; i < bboxes.length; i++) {
-    const b = bboxes[i];
+  const valid = bboxes.filter(
+    (b): b is [number, number, number, number] => Array.isArray(b) && b.length === 4
+  );
+  if (valid.length === 0) return null;
+  let [minLon, minLat, maxLon, maxLat] = valid[0];
+  for (let i = 1; i < valid.length; i++) {
+    const b = valid[i];
     if (b[0] < minLon) minLon = b[0];
     if (b[1] < minLat) minLat = b[1];
     if (b[2] > maxLon) maxLon = b[2];

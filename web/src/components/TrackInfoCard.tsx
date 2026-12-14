@@ -9,6 +9,7 @@ import {
   Footprints,
   Gauge,
   HeartPulse,
+  MapPin,
   Mountain,
   Route,
   ShieldCheck,
@@ -37,6 +38,13 @@ interface TrackInfoCardProps {
   activity: ActivitySummary;
   onClose: () => void;
   hideOnMobile?: boolean;
+  canPinLocation?: boolean;
+  pickingLocation?: boolean;
+  pinningLocation?: boolean;
+  pinError?: string | null;
+  onStartPickLocation?: () => void;
+  onCancelPickLocation?: () => void;
+  onSaveLocation?: (lat: number, lon: number) => void;
 }
 
 function ElevationSparkline({
@@ -121,13 +129,55 @@ export function TrackInfoCard({
   activity,
   onClose,
   hideOnMobile = false,
+  canPinLocation = false,
+  pickingLocation = false,
+  pinningLocation = false,
+  pinError = null,
+  onStartPickLocation,
+  onCancelPickLocation,
+  onSaveLocation,
 }: TrackInfoCardProps) {
   const [expanded, setExpanded] = useState(false);
+  const [coordsInput, setCoordsInput] = useState("");
+  const [inputError, setInputError] = useState<string | null>(null);
 
   // Reset mobile accordion when switching to another track
   useEffect(() => {
     setExpanded(false);
+    setCoordsInput("");
+    setInputError(null);
   }, [activity.id]);
+
+  const showPinControls =
+    canPinLocation && (!activity.bbox || Boolean(activity.locationPinned));
+
+  function handleSubmitCoords(e: React.FormEvent) {
+    e.preventDefault();
+    if (!onSaveLocation) return;
+    const parts = coordsInput
+      .trim()
+      .split(/[\s,;]+/)
+      .filter(Boolean);
+    if (parts.length !== 2) {
+      setInputError("Enter lat, lon (e.g. 52.5200, 13.4050)");
+      return;
+    }
+    const lat = Number(parts[0]);
+    const lon = Number(parts[1]);
+    if (
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lon) ||
+      lat < -90 ||
+      lat > 90 ||
+      lon < -180 ||
+      lon > 180
+    ) {
+      setInputError("Invalid coordinates");
+      return;
+    }
+    setInputError(null);
+    onSaveLocation(lat, lon);
+  }
 
   const sportColor = getSportColor(activity.activityType);
   const elevRounded =
@@ -404,7 +454,19 @@ export function TrackInfoCard({
             <Calendar className="h-3.5 w-3.5 shrink-0 text-slate-500" />
             <span>{dateTimeText}</span>
           </span>
-          {activity.trimmedMeters > 0 ? (
+          {!activity.bbox ? (
+            <span className="text-amber-300/90" title="Indoor / non-GPS activity">
+              No GPS
+            </span>
+          ) : activity.locationPinned ? (
+            <span
+              className="inline-flex items-center gap-1 text-cyan-300/90"
+              title="Pinned manual location"
+            >
+              <MapPin className="h-3 w-3 shrink-0" />
+              <span>Pinned</span>
+            </span>
+          ) : activity.trimmedMeters > 0 ? (
             <span
               className="inline-flex items-center gap-1 text-emerald-400/90"
               title="Privacy-trimmed start and end segments"
@@ -421,6 +483,74 @@ export function TrackInfoCard({
             </span>
           )}
         </div>
+
+        {showPinControls && (
+          <div className="rounded-xl border border-slate-800/80 bg-slate-950/60 p-2.5">
+            {pickingLocation ? (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2 text-[11px] text-cyan-200">
+                  <span className="inline-flex items-center gap-1.5 font-medium">
+                    <MapPin className="h-3.5 w-3.5 text-cyan-400" />
+                    Click map to place pin
+                  </span>
+                  <button
+                    type="button"
+                    onClick={onCancelPickLocation}
+                    disabled={pinningLocation}
+                    className="rounded px-1.5 py-0.5 text-[10px] text-slate-400 transition hover:bg-slate-800 hover:text-slate-200"
+                  >
+                    Cancel
+                  </button>
+                </div>
+                <form
+                  onSubmit={handleSubmitCoords}
+                  className="flex items-center gap-1.5"
+                >
+                  <input
+                    type="text"
+                    value={coordsInput}
+                    onChange={(e) => {
+                      setCoordsInput(e.target.value);
+                      if (inputError) setInputError(null);
+                    }}
+                    placeholder="or paste lat, lon"
+                    disabled={pinningLocation}
+                    className="min-w-0 flex-1 rounded-lg border border-slate-700/80 bg-slate-900 px-2 py-1 text-xs text-slate-100 placeholder:text-slate-500 focus:border-cyan-500 focus:outline-none"
+                  />
+                  <button
+                    type="submit"
+                    disabled={pinningLocation || !coordsInput.trim()}
+                    className="shrink-0 rounded-lg bg-cyan-500/20 px-2.5 py-1 text-[11px] font-medium text-cyan-200 ring-1 ring-cyan-500/40 transition hover:bg-cyan-500/30 disabled:opacity-50"
+                  >
+                    {pinningLocation ? "Saving…" : "Save"}
+                  </button>
+                </form>
+                {(inputError || pinError) && (
+                  <p className="text-[11px] text-rose-300">
+                    {inputError ?? pinError}
+                  </p>
+                )}
+              </div>
+            ) : (
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] text-slate-400">
+                  {activity.bbox
+                    ? `${activity.bbox[1].toFixed(4)}, ${activity.bbox[0].toFixed(4)}`
+                    : "No GPS location yet"}
+                </span>
+                <button
+                  type="button"
+                  onClick={onStartPickLocation}
+                  disabled={pinningLocation}
+                  className="inline-flex items-center gap-1 rounded-lg bg-cyan-500/20 px-2.5 py-1 text-[11px] font-medium text-cyan-200 ring-1 ring-cyan-500/40 transition hover:bg-cyan-500/30"
+                >
+                  <MapPin className="h-3 w-3" />
+                  <span>{activity.bbox ? "Move pin" : "Pin location"}</span>
+                </button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </section>
   );

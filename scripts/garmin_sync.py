@@ -104,23 +104,7 @@ def main() -> int:
 
     for act in activities:
         act_id = act.get("activityId")
-        if not act_id or not act.get("hasPolyline", True):
-            continue
-        if act.get("startLatitude") is None or act.get("startLongitude") is None:
-            continue
-
-        try:
-            gpx_bytes = client.download_activity(
-                act_id, dl_fmt=Garmin.ActivityDownloadFormat.GPX
-            )
-            raw_pts = parse_gpx_points(gpx_bytes)
-        except Exception as exc:
-            print(f"Skipping activity {act_id}: failed to download GPX ({exc})")
-            continue
-
-        trimmed = trim_points(raw_pts, trim_meters)
-        if len(trimmed) < 2:
-            print(f"Skipping activity {act_id}: shorter than privacy trim ({trim_meters}m)")
+        if not act_id:
             continue
 
         act_type = (
@@ -128,6 +112,34 @@ def main() -> int:
             if isinstance(act.get("activityType"), dict)
             else str(act.get("activityType") or "walking")
         )
+        is_swim = "swim" in act_type.lower()
+        has_gps = (
+            bool(act.get("hasPolyline", True))
+            and act.get("startLatitude") is not None
+            and act.get("startLongitude") is not None
+        )
+
+        trimmed: list[tuple[float, float]] = []
+        if has_gps:
+            try:
+                gpx_bytes = client.download_activity(
+                    act_id, dl_fmt=Garmin.ActivityDownloadFormat.GPX
+                )
+                raw_pts = parse_gpx_points(gpx_bytes)
+            except Exception as exc:
+                print(f"Skipping activity {act_id}: failed to download GPX ({exc})")
+                continue
+
+            trimmed = trim_points(raw_pts, trim_meters)
+            if len(trimmed) < 2:
+                print(
+                    f"Skipping activity {act_id}: shorter than privacy trim ({trim_meters}m)"
+                )
+                continue
+        elif not is_swim:
+            print(f"Skipping non-GPS activity {act_id} ({act_type})")
+            continue
+
         name = act.get("activityName") or "Garmin Activity"
         start_gmt = act.get("startTimeGMT") or ""
         if start_gmt and "T" not in start_gmt:
@@ -137,33 +149,57 @@ def main() -> int:
 
         distance_m = round(float(act.get("distance") or 0.0), 1)
         duration_s = round(float(act.get("duration") or 0.0))
+        elapsed = act.get("elapsedDuration")
+        elapsed_s = round(float(elapsed)) if elapsed is not None else None
         elev = act.get("elevationGain")
         elev_m = round(float(elev), 1) if elev is not None else None
-        bbox = compute_bbox(trimmed)
+        avg_hr = act.get("averageHR")
+        max_hr = act.get("maxHR")
+        calories = act.get("calories")
+        max_speed = act.get("maxSpeed")
+
+        bbox = compute_bbox(trimmed) if trimmed else None
+        geometry: dict[str, Any] | None = (
+            {
+                "type": "LineString",
+                "coordinates": [[lon, lat] for lon, lat in trimmed],
+            }
+            if trimmed
+            else None
+        )
+
+        summary_obj: dict[str, Any] = {
+            "id": str(act_id),
+            "name": name,
+            "activityType": act_type,
+            "country": None,
+            "startTime": start_iso,
+            "distanceM": distance_m,
+            "durationS": duration_s,
+            "elevationGainM": elev_m,
+            "pointCount": len(trimmed),
+            "trimmedMeters": trim_meters if trimmed else 0,
+            "visibility": "private",
+            "bbox": bbox,
+        }
+        if elapsed_s is not None:
+            summary_obj["elapsedDurationS"] = elapsed_s
+        if avg_hr is not None:
+            summary_obj["avgHr"] = round(float(avg_hr))
+        if max_hr is not None:
+            summary_obj["maxHr"] = round(float(max_hr))
+        if calories is not None:
+            summary_obj["calories"] = round(float(calories))
+        if max_speed is not None and float(max_speed) > 0:
+            summary_obj["maxSpeedMps"] = round(float(max_speed), 3)
 
         payload_tracks.append(
             {
-                "summary": {
-                    "id": str(act_id),
-                    "name": name,
-                    "activityType": act_type,
-                    "country": None,
-                    "startTime": start_iso,
-                    "distanceM": distance_m,
-                    "durationS": duration_s,
-                    "elevationGainM": elev_m,
-                    "pointCount": len(trimmed),
-                    "trimmedMeters": trim_meters,
-                    "visibility": "private",
-                    "bbox": bbox,
-                },
+                "summary": summary_obj,
                 "feature": {
                     "type": "Feature",
                     "properties": {"id": str(act_id)},
-                    "geometry": {
-                        "type": "LineString",
-                        "coordinates": [[lon, lat] for lon, lat in trimmed],
-                    },
+                    "geometry": geometry,
                 },
             }
         )
